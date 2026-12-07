@@ -1,25 +1,11 @@
 """Every test file carries the hermetic bootstrap, and it worked here.
 
-The ambient ``HEADROOM_NOTIFY_CMD`` channel is shut by ``tests/__init__.py``
-(see that file for what the channel costs). The question this file answers is
-the one that decides whether the fix survives: what makes ``tests/__init__.py``
-run?
-
-Not the runner. Measured on this repo: ``discover -s tests -p test_x.py`` and
-``python3 tests/test_x.py`` both reach tests without importing the package —
-112 events into a live sink. Not collection order either: relying on one early
-module to import the package for everyone works only until someone narrows the
-pattern, deletes that module, or adds a file that sorts ahead of it.
-
-So the trigger is the only thing that runs under every form — the test module
-itself. Every ``tests/test_*.py`` carries ``tests.BOOTSTRAP`` right after its
-imports, and ``BootstrapIsInEveryTestFile`` reads the directory off disk and
-fails, by name, on any file that does not. That check is deterministic and
-order-independent: it does not matter which file runs it, only that the suite
-contains it.
-
-``AmbientChannelsAreClosed`` then confirms the outcome in this process. It is
-no longer the mechanism — it is the receipt.
+``tests/__init__.py`` points HEADROOM_DIR and HOME at a temporary folder, so
+no test can read or write a real account, sign in or setting. A runner does
+not always import that package, so every ``tests/test_*.py`` carries
+``tests.BOOTSTRAP`` right after its imports. ``BootstrapIsInEveryTestFile``
+reads the directory off disk and fails, by name, on any file that does not.
+``AmbientChannelsAreClosed`` confirms the outcome in this process.
 """
 import ast
 import fnmatch
@@ -29,16 +15,15 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import tests  # noqa: E402,F401 — hermetic bootstrap; see tests/__init__.py
+import tests  # noqa: E402,F401 hermetic bootstrap; see tests/__init__.py
 
 TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
 
 HOW_TO_FIX = """\
 {path} is a test file, so it can be reached by a runner that never imports the
 tests package: `python3 -m unittest discover -s tests -p {name}` and
-`python3 tests/{name}` both do. Without the bootstrap that file inherits
-HEADROOM_NOTIFY_CMD from the environment and its launch events go to a live
-watchdog feed.
+`python3 tests/{name}` both do. Without the bootstrap that file runs against
+the real HOME and the real ~/.headroom.
 
 {problem}
 
@@ -136,14 +121,8 @@ class BootstrapIsInEveryTestFile(unittest.TestCase):
                               for line in tests.BOOTSTRAP.splitlines())))
 
     def test_the_audit_still_covers_every_file_a_runner_can_load(self):
-        """A narrowed enumeration passes forever while the channel reopens.
-
-        Measured: narrowing this to ``test_h*`` left the pin, the full
-        suite, narrowed discovery and direct execution all green while
-        ``discover -s tests -p test_supervisor.py`` put 110 live launch and
-        supervision_lost events into the sink. Counting files cannot catch
-        that; comparing against an independently derived set can.
-        """
+        """A narrowed enumeration would pass forever while a file leaks, so
+        the audited set is compared with an independently derived one."""
         audited = {os.path.basename(p) for p in self.files_on_disk()}
         collectable = {name for name in os.listdir(TESTS_DIR)
                        if is_collectable(name)}
@@ -160,22 +139,17 @@ class BootstrapIsInEveryTestFile(unittest.TestCase):
         the documented run, and an audit that only knows ``test_*.py``
         reports OK while that file leaks.
         """
-        for name in ("test_supervisor.py", "testAaa_rot.py", "testz.py",
+        for name in ("test_widgets.py", "testAaa_rot.py", "testz.py",
                      "widget_test.py"):
             self.assertTrue(is_collectable(name), name)
-        for name in ("__init__.py", "fake_claude.py", "conftest.py",
+        for name in ("__init__.py", "helpers_fake.py", "conftest.py",
                      "helper.py", "notes.txt"):
             self.assertFalse(is_collectable(name), name)
 
     def test_the_latch_is_keyed_to_this_process_and_not_inheritable(self):
-        """A latch a child inherits is a child that skips the scrub.
-
-        That is the leak, not the optimisation: the events that reach the
-        sink come from forked children, so a plain "already done" marker
-        in the environment would silence the parent and free the child.
-        Keying it to the pid is what makes it idempotent within a process
-        and inert across a fork.
-        """
+        """A latch a child inherited would let the child skip the scrub;
+        keying it to the pid makes it idempotent within a process and inert
+        across a fork."""
         self.assertEqual(os.environ.get(tests._LATCH), str(os.getpid()))
 
     @staticmethod
@@ -221,20 +195,20 @@ class BootstrapIsInEveryTestFile(unittest.TestCase):
                         path, "It imports the sibling module `{}` on line "
                         "{} — before the bootstrap. Whatever that helper "
                         "does at import time runs against the unscrubbed "
-                        "environment, so it can emit, or stash the live "
-                        "HEADROOM_NOTIFY_CMD and hand it back, without this "
-                        "file ever touching notify itself.".format(
+                        "environment and can stash the real HOME or "
+                        "HEADROOM_DIR and hand it back.".format(
                             root or "a relative import", node.lineno))
 
 
 class AmbientChannelsAreClosed(unittest.TestCase):
     """The receipt: in THIS process, the channels are actually shut."""
 
-    def test_no_notify_command_survives_into_the_run(self):
-        self.assertEqual(os.environ.get("HEADROOM_NOTIFY_CMD", ""), "")
+    def test_no_claude_or_codex_home_survives_into_the_run(self):
+        self.assertNotIn("CLAUDE_CONFIG_DIR", os.environ)
+        self.assertNotIn("CODEX_HOME", os.environ)
 
-    def test_no_notify_timeout_survives_into_the_run(self):
-        self.assertEqual(os.environ.get("HEADROOM_NOTIFY_TIMEOUT", ""), "")
+    def test_home_is_a_temporary_folder(self):
+        self.assertIn("headroom-tests-", os.environ.get("HOME", ""))
 
     def test_the_state_directory_is_not_the_live_one(self):
         """Unset is not safe here: paths.py defaults back to ~/.headroom."""
@@ -247,13 +221,7 @@ class AmbientChannelsAreClosed(unittest.TestCase):
             os.path.dirname(os.path.abspath(tests.__file__)), TESTS_DIR)
 
     def test_the_scrub_runs_once_per_process_however_often_it_is_imported(self):
-        """Eleven bootstraps, one temp state directory — and children re-scrub.
-
-        The latch is keyed to the pid rather than held in a module global so
-        that re-executing this module under a second name is a no-op while a
-        child process, which cannot share the pid, still scrubs its own
-        environment.
-        """
+        """Many bootstraps, one temporary folder, and children scrub again."""
         self.assertEqual(os.environ.get(tests._LATCH), str(os.getpid()))
 
 

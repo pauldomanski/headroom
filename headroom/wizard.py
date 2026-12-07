@@ -1,12 +1,14 @@
-"""First-run setup: discover logins, connect accounts, style the dashboard.
+"""First run setup: list your accounts and choose how the dashboard looks.
 
-The wizard is a conversation, not a config file. It:
+The wizard:
 
-1. finds logins already on this machine and offers to adopt them,
-2. loops through connecting additional accounts (fresh isolated logins),
-3. quizzes the user on how they want their tracker to look
-   (theme, title, email privacy, port),
-4. runs the first collect and builds the dashboard.
+1. offers the default Claude Code and Codex config homes it finds,
+2. lets you list more accounts (a name, a provider, a config home),
+3. asks how the dashboard should look (theme, title, email privacy, port),
+4. saves, tells you the status line line to add, reads once and builds
+   the dashboard.
+
+It never signs in and never changes a Claude Code or Codex file.
 """
 import os
 import sys
@@ -15,11 +17,11 @@ from . import collect as collector
 from . import connect, dashboard, paths, registry
 
 THEMES = [
-    ("midnight", "Midnight — dark control-room: near-black, glowing meters"),
-    ("minimal", "Minimal — white space, hairlines, quiet typography"),
-    ("chrome", "Chrome — brushed metal, glossy gauges, instrument-panel feel"),
-    ("paper", "Paper — warm parchment ledger with battery cells"),
-    ("terminal", "Terminal — green-on-black CRT, pure operator nostalgia"),
+    ("midnight", "Midnight: dark control room, glowing meters"),
+    ("minimal", "Minimal: white space, hairlines, quiet type"),
+    ("chrome", "Chrome: brushed metal and glossy gauges"),
+    ("paper", "Paper: warm parchment ledger with battery cells"),
+    ("terminal", "Terminal: green on black CRT"),
 ]
 
 
@@ -37,31 +39,41 @@ def ask_yes_no(question, default=True):
     return answer in ("y", "yes")
 
 
+def _free_name(config, provider):
+    taken = {account["name"] for account in config["accounts"]}
+    if provider not in taken:
+        return provider
+    return next(candidate for candidate in
+                (f"{provider}-{index}" for index in range(2, 100))
+                if candidate not in taken)
+
+
 def run_setup():
     print("headroom setup")
     print("=" * 40)
     config_file = paths.config_path()
     if os.path.exists(config_file):
-        if not ask_yes_no(f"{config_file} already exists — reconfigure?", False):
-            print("keeping the existing config. `headroom connect` adds accounts.")
+        if not ask_yes_no(f"{config_file} already exists. Reconfigure?", False):
+            print("keeping the existing config. `headroom connect` lists more "
+                  "accounts.")
             return 0
         config = paths.load_json(config_file)
         if config is None:
-            # existing file is corrupt — don't silently discard it
-            if not ask_yes_no("that config is unreadable/corrupt. Start over "
-                              "and OVERWRITE it?", False):
-                print("left the existing config untouched — fix or delete it, "
-                      "then re-run setup.")
+            if not ask_yes_no("that config is unreadable. Start over and "
+                              "OVERWRITE it?", False):
+                print("left the existing config untouched; fix or delete it, "
+                      "then run setup again.")
                 return 1
             backup = config_file + ".corrupt.bak"
             try:
                 os.replace(config_file, backup)
-                print(f"backed the corrupt config up to {backup}")
+                print(f"kept a copy of the unreadable config at {backup}")
             except OSError as error:
-                print(f"could not back up the corrupt config ({error}); "
-                      "aborting rather than risk losing it.")
+                print(f"could not keep a copy of the unreadable config "
+                      f"({error}); stopping rather than risk losing it.")
                 return 1
             config = {}
+        config = registry.without_legacy(config)
         config.setdefault("schema_version", 1)
         config.setdefault("accounts", [])
         config.setdefault("dashboard", dict(registry.DEFAULT_DASHBOARD))
@@ -70,115 +82,68 @@ def run_setup():
                   "dashboard": dict(registry.DEFAULT_DASHBOARD),
                   "accounts": []}
 
-    # -- 1. adopt what already exists -------------------------------------
-    print("\nLooking for logins already on this machine...")
-    existing_homes = {registry.expand(account["home"])
-                      for account in config["accounts"]}
+    # 1. the default folders that already exist
+    print("\nLooking for Claude Code and Codex config homes on this machine...")
+    listed = {registry.expand(account["home"]) for account in config["accounts"]}
     found = [item for item in connect.detect_existing()
-             if registry.expand(item["home"]) not in existing_homes]
+             if registry.expand(item["home"]) not in listed]
     if found:
         for item in found:
-            print(f"\n  found: {item['provider']} login {item['email']} "
-                  f"({item['home']})")
-            if ask_yes_no("  connect it?", True):
-                taken = {account["name"] for account in config["accounts"]}
-                default_name = item["provider"] if item["provider"] not in taken \
-                    else f"{item['provider']}-main"
-                name = ask("  slot name", default_name)
-                connect.connect_adopt(config, name, item["provider"],
-                                      item["home"], quiet=False)
+            label = item["provider"]
+            email = (collector.claude_email(item["home"])
+                     if label == "claude" else None)
+            print(f"\n  found: {label} config home {item['home']}"
+                  + (f" ({email})" if email else ""))
+            if ask_yes_no("  list it?", True):
+                name = ask("  name", _free_name(config, label))
+                connect.connect(config, name, label, item["home"])
     else:
-        print("  none found (that's fine — connect fresh ones next).")
+        print("  none found in the default places.")
 
-    # -- 2. connect more accounts ------------------------------------------
-    while ask_yes_no("\nConnect another account (opens the provider's own "
-                     "login flow)?", False):
-        provider = connect.prompt_choice("Provider?", ["claude", "codex"])
-        taken = {account["name"] for account in config["accounts"]}
-        default_name = next(candidate for candidate in
-                            [f"{provider}-{index}" for index in range(1, 100)]
-                            if candidate not in taken)
-        name = ask("Slot name", default_name)
-        connect.connect_fresh(config, name, provider)
+    # 2. more accounts, each with its own config home
+    while ask_yes_no("\nList another account? You need the config home its "
+                     "CLI already uses", False):
+        provider = connect.prompt_choice("Provider?", list(registry.PROVIDERS))
+        name = ask("Name", _free_name(config, provider))
+        home = ask("Config home (the folder its CLI uses)",
+                   connect.default_home(provider))
+        connect.connect(config, name, provider, home)
 
     if not config["accounts"]:
-        print("\nNo accounts connected — nothing to track yet. "
-              "Re-run `headroom setup` when ready.")
+        print("\nNo accounts listed, so there is nothing to show yet. "
+              "Run `headroom setup` or `headroom connect` when ready.")
         return 1
 
-    print("\nRotation preference: accounts are tried in the order listed.")
-    for index, account in enumerate(config["accounts"], 1):
-        print(f"  {index}. {account['name']} ({account['provider']}, "
-              f"{account.get('expected_email', 'unknown')})")
-    order = ask("Reorder? (e.g. `2,1,3`, empty keeps this order)", "")
-    if order:
-        try:
-            indices = [int(part) - 1 for part in order.split(",")]
-            if sorted(indices) == list(range(len(config["accounts"]))):
-                config["accounts"] = [config["accounts"][i] for i in indices]
-            else:
-                print("  that wasn't a full ordering — keeping as-is")
-        except ValueError:
-            print("  couldn't parse — keeping as-is")
-
-    # -- 3. the style quiz ---------------------------------------------------
-    print("\nNow the fun part — how should your usage tracker look?")
+    # 3. how it looks
+    print("\nHow should the dashboard look?")
     theme = connect.prompt_choice(
-        "Pick a theme (you can switch live on the dashboard later):",
-        [f"{name} — {label.split('— ', 1)[1]}" for name, label in THEMES])
-    theme = theme.split(" — ", 1)[0]
-    title = ask("Dashboard title", config["dashboard"].get("title", "AI Fleet"))
+        "Pick a theme (you can switch on the dashboard later):",
+        [label for _, label in THEMES])
+    theme = THEMES[[label for _, label in THEMES].index(theme)][0]
+    title = ask("Dashboard title", config["dashboard"].get("title", "AI Usage"))
     redact = ask_yes_no(
-        "Redact account emails on the dashboard (p***@domain)? "
-        "Recommended if you might share or screenshot it", True)
+        "Hide most of each email address on the dashboard (p***@domain)? "
+        "Recommended if you share screenshots", True)
     port = ask("Local dashboard port", str(config["dashboard"].get("port", 8377)))
     port = int(port) if port.isdigit() and 1 <= int(port) <= 65535 else 8377
-    config["dashboard"].update({
-        "theme": theme,
-        "title": title,
-        "redact_emails": redact,
-        "port": port,
-    })
-
-    # -- routing preference: keep a reserve so sessions start fresh -----------
-    routing = config.get("routing")
-    if not isinstance(routing, dict):
-        routing = {}
-        config["routing"] = routing
-    current_reserve = routing.get("reserve_percent", 0)
-    reserve_raw = ask(
-        "Skip an account once it drops below this % headroom left, so sessions "
-        "start fresh instead of hitting a limit mid-task (0 = use every account "
-        "to its limit)", str(current_reserve))
-    try:
-        reserve = float(reserve_raw)
-        reserve = reserve if 0 <= reserve <= 99 else 0.0
-    except ValueError:
-        reserve = 0.0
-    routing["reserve_percent"] = reserve
-
-    auto_handoff = ask_yes_no(
-        "Keep automatic Claude handoff on? When a `headroom claude` session "
-        "hits its cap, headroom stops the proven-capped process, copies the "
-        "conversation to a fresh account, and continues it in the same "
-        "terminal (default: on)", True)
-    routing["auto_handoff"] = auto_handoff
-
+    config["dashboard"].update({"theme": theme, "title": title,
+                                "redact_emails": redact, "port": port})
     registry.save(config)
     print(f"\nSaved {paths.config_path()}")
 
-    # -- 4. first collect + dashboard build ----------------------------------
-    print("\nReading usage for every connected account "
-          "(no tokens are consumed)...")
+    # 4. first read and the dashboard files
+    print("\nReading every listed account...")
     try:
         collector.run_collect()
-    except Exception as error:  # noqa: BLE001 — setup must finish with guidance
-        print(f"first collect hit a problem: {error}", file=sys.stderr)
-        print("you can retry any time with `headroom collect`")
+    except Exception as error:  # noqa: BLE001 setup finishes with guidance
+        print(f"the first read hit a problem: {error}", file=sys.stderr)
+        print("you can try again any time with `headroom collect`")
     dashboard.build()
     print("\nDone. Next steps:")
-    print("  headroom serve --open     live dashboard in your browser")
-    print("  headroom status sonnet    who has headroom right now")
-    print("  headroom claude           launch Claude Code on the best account")
-    print("  headroom rotate           switch accounts when you hit a limit")
+    if any(account["provider"] == "claude" for account in config["accounts"]):
+        print("  add the status line to each Claude config home's "
+              "settings.json:")
+        print(f"    {connect.STATUSLINE_SETTING}")
+    print("  headroom serve --open     the dashboard in your browser")
+    print("  headroom status           what is left, as a table")
     return 0

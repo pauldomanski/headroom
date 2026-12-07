@@ -3,7 +3,7 @@ name = "headroom-menubar"
 version = "0.1.0"
 description = "headroom menu-bar / system-tray popover: the liquid-glass /widget page as a native click-down panel"
 license = "MIT"
-repository = "https://github.com/domanski-ai/headroom"
+repository = "https://github.com/pauldomanski/headroom"
 edition = "2021"
 rust-version = "1.88"
 

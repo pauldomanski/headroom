@@ -1,21 +1,22 @@
 # Contributing
 
-Thanks for looking at headroom! It's intentionally small, dependency-free, and
-stdlib-only — please keep it that way.
+headroom is small, dependency free and standard library only. Please keep it
+that way.
 
 ## Ground rules
 
-- **No runtime dependencies.** Python 3.9+ standard library only. If you reach
-  for a package, there's almost always a stdlib way.
-- **Fail closed.** Anything touching routing or identity must default to
-  HOLDING when state is missing, stale, corrupt, or unverifiable. When in
-  doubt, don't route. New routing/identity logic needs a test proving the
-  unhappy path holds.
-- **Never widen the public feed.** `collect.public_snapshot()` has an explicit
-  field whitelist. Don't add raw provider strings, paths, or identity material
-  to it.
-- **Match the house style.** Terse, commented only where a constraint isn't
-  obvious from the code.
+- **No runtime dependencies.** Python 3.9+ standard library only.
+- **Show, never act.** headroom does not choose accounts, start Claude Code
+  or Codex, or change their files. The only program it starts is
+  `codex app-server`, for the Codex read.
+- **No sign ins, no network.** Do not read sign in files, tokens or a
+  password store, and do not call any address. `tests/test_collect.py` and
+  `tests/test_repo_words.py` check this.
+- **Never widen the public feed.** `collect.public_snapshot()` keeps a fixed
+  list of fields. Do not add raw provider strings, paths or identity data.
+- **Unknown stays unknown.** When a figure is missing, old or past its reset,
+  show that; never show it as empty or full.
+- Plain words in comments; say what the code does, not its history.
 
 ## Running the tests
 
@@ -23,33 +24,24 @@ stdlib-only — please keep it that way.
 python3 -m unittest discover -s tests
 ```
 
-No pytest, no fixtures framework — plain `unittest`, no network.
-
-Every file in `tests/` starts with this, after its imports and before it
-touches `headroom` or `os.environ`:
+Plain `unittest`, no network. Every test uses invented homes in a temporary
+folder. Every file in `tests/` starts with this, after its imports and before
+it touches `headroom` or `os.environ`:
 
 ```python
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import tests  # noqa: E402,F401 — hermetic bootstrap; see tests/__init__.py
+import tests  # noqa: E402,F401 hermetic bootstrap; see tests/__init__.py
 ```
 
-That import is what unsets the ambient `HEADROOM_NOTIFY_CMD` and points
-`HEADROOM_DIR` at a temp directory, so a test run cannot write launch events
-into a live watchdog feed or read your real `~/.headroom`. It lives in the file
-rather than in the runner because no runner hook fires under every form —
-`discover -p <one file>` and `python3 tests/<file>.py` import no package at
-all. `tests/test_ambient_channels.py` fails by name on any file that omits it.
+That import points `HEADROOM_DIR` and `HOME` at a temporary folder and
+removes `CLAUDE_CONFIG_DIR` and `CODEX_HOME`, so no test can read a real
+account. `tests/test_ambient_channels.py` fails by name on any file without it.
 
 ## Handy while developing
 
 ```bash
-headroom serve --demo     # dashboard on bundled sample data, no accounts
+headroom serve --demo     # the dashboard on bundled sample data
 headroom doctor           # what headroom sees on this machine
-python3 -m py_compile headroom/*.py
+python3 -m compileall -q headroom
 ```
-
-## Scope
-
-headroom tracks and routes accounts you already hold. Features that create
-accounts, share credentials, or work around provider limits are out of scope.

@@ -1,6 +1,5 @@
 """Widget contract, refresh gate, integrations, and release artifact tests."""
 import hashlib
-import inspect
 import io
 import json
 import math
@@ -19,7 +18,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import tests  # noqa: E402,F401 — hermetic bootstrap; see tests/__init__.py
+import tests  # noqa: E402,F401 hermetic bootstrap; see tests/__init__.py
 
 from headroom import __main__, dashboard, history, paths, registry, widget
 
@@ -45,7 +44,6 @@ def usage_account(name="alpha", used5=20.0, used7=40.0, **overrides):
         "provider": "claude",
         "ok": True,
         "stale": False,
-        "trust_state": "verified",
         "captured_at": NOW - 20,
         "windows": {
             "5h": {"used_percent": used5, "resets_at": NOW + 1800,
@@ -122,7 +120,7 @@ class WidgetContractTests(unittest.TestCase):
             usage_account("current"),
             usage_account("limited", used5=100),
             usage_account("stale", stale=True),
-            usage_account("held", ok=False, trust_state="held"),
+            usage_account("held", ok=False),
         ]
         states = {row["name"]: row["state"]
                   for row in widget.project(usage_snapshot(*accounts), NOW)[
@@ -146,18 +144,17 @@ class WidgetContractTests(unittest.TestCase):
         headline = widget.project(usage_snapshot(account), NOW)["headline"]
         self.assertEqual(headline["avg_5h_left_percent"], 80.0)
 
-    def test_verified_local_renders_current_not_held(self):
-        # regression: the display layer must accept every trust state the
-        # router routes on — verified_local slots rendered as "held, never
-        # promoted to live" across the widget/SwiftBar/dashboard (2026-07-14)
-        accounts = [
-            usage_account("local", trust_state="verified_local"),
-            usage_account("other", trust_state="verified_remote"),
-        ]
-        states = {row["name"]: row["state"]
-                  for row in widget.project(usage_snapshot(*accounts), NOW)[
-                      "accounts"]}
-        self.assertEqual(states, {"local": "current", "other": "held"})
+    def test_a_window_past_its_reset_reads_unknown(self):
+        account = usage_account("reset", used5=97)
+        account["windows"]["5h"]["resets_at"] = NOW - 1
+        row = widget.project(usage_snapshot(account), NOW)["accounts"][0]
+        window = row["windows"]["5h"]
+        self.assertEqual(window["state"], "held")
+        self.assertIsNone(window["left_percent"])
+        self.assertIsNone(window["last_observed_left_percent"])
+        self.assertEqual(row["windows"]["7d"]["state"], "current")
+        self.assertIn("--5h: -- (held)", widget.render_swiftbar(
+            usage_snapshot(account), NOW))
 
     def test_current_window_exposes_left_percent(self):
         window = widget.project(usage_snapshot(usage_account(used5=12.5)), NOW)[
@@ -187,10 +184,9 @@ class WidgetContractTests(unittest.TestCase):
         self.assertIsNone(projected["windows"]["7d"]["left_percent"])
 
     def test_lifted_5h_is_omitted_not_held(self):
-        # OpenAI lifted Codex's 5h: a live seat reports only the weekly window.
-        # An absent 5h must be OMITTED, never projected as held — a held 5h
-        # would poison the account state and grey out a current seat. (The
-        # weekly stays mandatory; see test_missing_windows_are_explicitly_held.)
+        # Codex may report only the weekly window. An absent 5h is OMITTED,
+        # never projected as held, which would grey out a current account.
+        # (The weekly stays mandatory; see test_missing_windows_are_explicitly_held.)
         account = usage_account("codexmain", provider="codex")
         del account["windows"]["5h"]
         account["windows"]["scoped:Spark"] = {
@@ -205,9 +201,8 @@ class WidgetContractTests(unittest.TestCase):
             "current")
 
     def test_non_codex_missing_5h_projects_held(self):
-        # 5h is optional ONLY for codex. A claude seat missing its 5h is a
-        # failed read: it must project HELD (fail-closed), never be omitted the
-        # way a lifted codex 5h is.
+        # 5h is optional only for codex. A claude row missing its 5h projects
+        # HELD, never omitted the way an absent codex 5h is.
         account = usage_account("cl")  # provider defaults to "claude"
         del account["windows"]["5h"]
         projected = widget.project(usage_snapshot(account), NOW)["accounts"][0]
@@ -225,9 +220,8 @@ class WidgetContractTests(unittest.TestCase):
         self.assertEqual(projected["windows"]["5h"]["state"], "held")
 
     def test_one_stale_window_demotes_every_child_window(self):
-        # a Claude row's windows are judged against the collector ceiling
-        # (2026-08-18, see IdleSeatWindowFreshnessTests), so one second past
-        # SCOPED_OBSERVATION_MAX_AGE is past its bar
+        # a Claude row's windows are judged against
+        # SCOPED_OBSERVATION_MAX_AGE, so one second past it is past its bar
         account = usage_account()
         account["windows"]["7d"]["observed_at"] = (
             NOW - widget.SCOPED_OBSERVATION_MAX_AGE - 1)
@@ -290,7 +284,7 @@ class WidgetContractTests(unittest.TestCase):
             usage_account("current", used5=60),
             usage_account("limited", used5=100),
             usage_account("stale", used5=1, stale=True),
-            usage_account("held", used5=0, ok=False, trust_state="held")), NOW)
+            usage_account("held", used5=0, ok=False)), NOW)
         self.assertEqual(value["headline"]["current_accounts"], 1)
         self.assertEqual(value["headline"]["fullest_5h_left_percent"], 40.0)
         # the average counts LIVE windows only: current 40 left + limited 0;
@@ -307,8 +301,7 @@ class WidgetContractTests(unittest.TestCase):
 
 # The constants dashboard.build injects into the page (CONFIG), handed to every
 # JS harness below from the widget module itself so a harness can never quote a
-# bar the feed does not use (2026-08-18: they were literals, and the scoped one
-# lagged the widget by the serve cache).
+# bar the feed does not use.
 _JS_CONSTANTS = ("const OBSERVATION_MAX_AGE=%d,SNAPSHOT_MAX_AGE=%d,"
                  "SCOPED_OBSERVATION_MAX_AGE=%d;\n"
                  % (widget.OBSERVATION_MAX_AGE, widget.SNAPSHOT_MAX_AGE,
@@ -317,8 +310,8 @@ _JS_CONSTANTS = ("const OBSERVATION_MAX_AGE=%d,SNAPSHOT_MAX_AGE=%d,"
 
 # Drives the REAL dashboard template JS under node: exercise both consumer
 # paths — the main dashboard (displayState/windowMarkup) and the compact widget
-# (hrValidFeed/hrAccount/hrAcctMarkup/hrBarsMarkup) — with a lifted-5h codex
-# seat and a fail-closed non-codex seat, and print one JSON verdict object.
+# (hrValidFeed/hrAccount/hrAcctMarkup/hrBarsMarkup) with a weekly-only codex
+# account and a fail-closed non-codex account, and print one JSON verdict.
 _CODEX_5H_TAIL = r"""
 ;(function () {
   snapshotState = "current"; sourceFailed = false;
@@ -328,8 +321,8 @@ _CODEX_5H_TAIL = r"""
     last_observed_left_percent: state === "current" ? null : left,
     resets_at: nowS + 3600, observed_at: nowS - 30 });
   // main-dashboard account: RAW windows carry no 5h and the __display
-  // projection (server-side widget.project) also omits it — exactly what a
-  // lifted-5h codex seat looks like.
+  // projection (server-side widget.project) also omits it, as for a codex
+  // account that reports only the weekly window.
   const mainAcct = (provider) => ({ name: "cx", provider: provider,
     captured_at: nowS - 30,
     windows: { "7d": { used_percent: 20, resets_at: nowS + 8 * 86400 } },
@@ -371,10 +364,10 @@ _CODEX_5H_TAIL = r"""
 
 class CodexLiftedFiveHourDashboardJS(unittest.TestCase):
     """Execution-level coverage for the dashboard's optional-5h handling
-    (dashboard/template.html). OpenAI lifted Codex's 5h, so a live codex seat
-    reports only the weekly window: both the main-dashboard state path and the
-    compact-widget path must keep it live (never grey/held), while a NON-codex
-    seat missing its 5h still fails closed."""
+    (dashboard/template.html). A codex account may report only the weekly
+    window: both the main dashboard and the compact widget keep it live
+    (never grey or held), while a non-codex account missing its 5h still
+    fails closed."""
 
     @staticmethod
     def _harness():
@@ -393,8 +386,8 @@ class CodexLiftedFiveHourDashboardJS(unittest.TestCase):
                               capture_output=True, text=True, timeout=60)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         out = json.loads(proc.stdout.strip().splitlines()[-1])
-        # F2: a live codex seat with a lifted 5h stays CURRENT on the main
-        # dashboard; a claude seat missing its 5h fails closed to HELD.
+        # F2: a live codex account with a lifted 5h stays CURRENT on the main
+        # dashboard; a claude account missing its 5h fails closed to HELD.
         self.assertEqual(out["codex_displayState"], "current")
         self.assertEqual(out["claude_displayState"], "held")
         # F5: the codex 5h cell reads a neutral "no 5h limit", never "n/a".
@@ -404,7 +397,7 @@ class CodexLiftedFiveHourDashboardJS(unittest.TestCase):
         # rejects a non-codex feed with no 5h (5h stays mandatory off codex).
         self.assertTrue(out["codex_feed_valid"])
         self.assertFalse(out["claude_feed_valid"])
-        # F4: the compact widget renders the codex seat CURRENT with the battery
+        # F4: the compact widget renders the codex account CURRENT with the battery
         # tile driven by 7d (filled/green), no phantom "5H" row or "n/a".
         self.assertEqual(out["hr_state"], "current")
         self.assertFalse(out["hr_has5h"])
@@ -652,9 +645,10 @@ class WidgetRendererTests(unittest.TestCase):
         self.assertIn("Avg battery: 5h 80% · 7d 60%", rendered)
 
     def test_swiftbar_omits_lifted_5h_row_on_current_codex_seat(self):
-        # OpenAI lifted Codex's 5h: project() drops the absent 5h on a live
-        # codex seat, so render_swiftbar must emit NO "--5h:" sub-row — never a
-        # phantom "--5h: -- (held)" — and the seat must stay CURRENT.
+        # A codex account may report only the weekly window: project() drops
+        # the absent 5h on a live
+        # codex account, so render_swiftbar must emit NO "--5h:" sub-row, never a
+        # phantom "--5h: -- (held)", and the account must stay CURRENT.
         account = usage_account("cx", provider="codex")
         del account["windows"]["5h"]
         rendered = widget.render_swiftbar(usage_snapshot(account), NOW)
@@ -662,7 +656,7 @@ class WidgetRendererTests(unittest.TestCase):
         self.assertRegex(rendered, r"(?m)^--7d: ")
         self.assertRegex(rendered, r"(?m)^cx · codex · CURRENT")
         # the account-row colour falls back to 7d (not the absent 5h), so a
-        # current codex seat reads coloured, never greyed by its lifted session
+        # current codex account reads coloured, never greyed by its lifted session
         self.assertNotRegex(rendered,
                             r"(?m)^cx · codex · CURRENT \| color=gray")
 
@@ -834,6 +828,8 @@ class RefreshGateTests(unittest.TestCase):
             refresh_gate = dashboard.RefreshGate(failure_base=60)
 
         with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(registry, "is_configured",
+                                  return_value=True), \
                 mock.patch.object(paths, "load_json", return_value=None), \
                 mock.patch.object(dashboard.collector, "run_collect",
                                   side_effect=OSError("offline")):
@@ -953,8 +949,10 @@ class HistoryHttpTests(unittest.TestCase):
         with self.live_server() as server, \
                 mock.patch.object(dashboard.collector, "run_collect",
                                   side_effect=AssertionError("collected")), \
-                mock.patch.object(registry, "apply_pins",
+                mock.patch.object(registry, "backfill_ids",
                                   side_effect=AssertionError("registry mutated")), \
+                mock.patch.object(registry, "is_configured",
+                                  return_value=True), \
                 mock.patch.object(registry, "load",
                                   wraps=registry.load) as load:
             status, _, body = memory_get(*server, "/history.json?days=7")
@@ -1153,7 +1151,7 @@ class DashboardHttpTests(unittest.TestCase):
         self.assertEqual(statuses, [403] * 7)
 
     def test_dashboard_dom_projection_uses_widget_trust_and_freshness(self):
-        held = usage_account(routable=True, trust_state="held")
+        held = usage_account(ok=False)
         cases = (
             (usage_snapshot(usage_account(), generated=NOW - 1000), "stale"),
             (usage_snapshot(held), "held"),
@@ -1181,8 +1179,8 @@ class DashboardHttpTests(unittest.TestCase):
         self.assertEqual(account["state"], "current")
         self.assertEqual(account["windows"]["5h"]["left_percent"], 80.0)
         self.assertEqual(account["windows"]["5h"]["tone"], "green")
-        # SUPERSEDED 2026-08-21, the page's ladder: 80 left is green, 40
-        # yellow, and both 20 and 5 red. The seat names predate the ruling.
+        # the ladder: 80 left is green, 40 yellow, 20 and 5 red (the
+        # fixture names are older than the ladder)
         self.assertEqual([row["windows"]["5h"]["tone"]
                           for row in display["accounts"]],
                          ["green", "yellow", "red", "red"])
@@ -1226,8 +1224,7 @@ class DashboardHttpTests(unittest.TestCase):
                     "_headroom_display"]["accounts"][0]["windows"]["5h"]
             self.assertEqual(row["state"], "current")
             emitted.add(row["tone"])
-        # SUPERSEDED 2026-08-21 (Paul: "Use the pages and match the widget
-        # to the pages"): the projection emits three live tones, never orange.
+        # the projection emits three live tones, never orange
         self.assertEqual(emitted, {"green", "yellow", "red"})
         window_view = self.template_text().split(
             "function windowView(a,key){", 1)[1].split("\n}", 1)[0]
@@ -1569,11 +1566,8 @@ class LiquidGlassWidgetTests(unittest.TestCase):
 
     # -------------------------------------------------- fail-closed core
     def test_widget_tone_ramp_matches_projection_thresholds(self):
-        # SUPERSEDED 2026-08-21. Paul: "Use the pages and match the widget to
-        # the pages." The four bucket ramp this test pinned (red at 10, orange
-        # at 30, yellow at 50, green above) is his page's three buckets now,
-        # asserted on both sides of each boundary, and no reading may colour
-        # orange on any surface.
+        # One three step ramp on every surface, asserted on both sides of
+        # each boundary; no reading colours orange.
         body = self.js_function("hrTone")
         self.assertIn('left==null||!Number.isFinite(left)?"unknown":'
                       'left>=60?"green":left>=25?"yellow":"red"', body)
@@ -1583,7 +1577,7 @@ class LiquidGlassWidgetTests(unittest.TestCase):
         for left, expected in samples.items():
             self.assertEqual(widget._dashboard_tone(left), expected)
         self.assertEqual(widget._dashboard_tone(None), "unknown")
-        # the ruling's second half: no reading colours orange on either ramp
+        # no reading colours orange on either ramp
         for left in range(0, 101):
             self.assertNotEqual(widget._dashboard_tone(left), "orange")
             self.assertNotEqual(widget._tone(left), "orange")
@@ -1658,7 +1652,7 @@ class LiquidGlassWidgetTests(unittest.TestCase):
     def test_footer_keeps_refresh_dashboard_link_and_sentinel(self):
         popup = self.js_function("hrPopMarkup")
         self.assertIn("↻ Refresh", popup)
-        self.assertIn("Open Fleet Dashboard", popup)
+        self.assertIn("Open Dashboard", popup)
         self.assertIn('href="/" target="_blank" rel="noopener"', popup)
         self.assertIn('"hr-schema">\'+esc(v.schema)', popup)
         view = self.js_function("hrView")
@@ -1671,7 +1665,7 @@ class LiquidGlassWidgetTests(unittest.TestCase):
         self.assertNotIn("<link", template)
         self.assertNotIn("@import", template)
         self.assertNotIn("url(http", template)
-        allowed = "https://github.com/domanski-ai/headroom"
+        allowed = "https://github.com/pauldomanski/headroom"
         for url in re.findall(r"https?://[^\s\"'<>)]+", template):
             self.assertEqual(url, allowed)
 
@@ -2425,7 +2419,8 @@ class WidgetDocumentationTests(unittest.TestCase):
 
     def test_readme_documents_widget_security_and_ssh_only_remote_path(self):
         readme = self.readme()
-        widgets = readme.split("## Widgets", 1)[1].split("## The commands", 1)[0]
+        widgets = readme.split("## Widgets", 1)[1].split(
+            "## What headroom reads", 1)[0]
         self.assertIn("ssh -N -L 8377:127.0.0.1:8377", widgets)
         self.assertIn("only supported remote pattern", widgets)
         for constraint in ("loopback-only", "Host", "no CORS", "no-store",
@@ -2434,25 +2429,26 @@ class WidgetDocumentationTests(unittest.TestCase):
 
     def test_readme_labels_windows_experimental(self):
         readme = self.readme()
-        windows = readme.split("### Windows tray — EXPERIMENTAL", 1)[1].split(
-            "## The commands", 1)[0]
+        windows = readme.split("### Windows tray (EXPERIMENTAL)", 1)[1].split(
+            "## What headroom reads", 1)[0]
         self.assertIn("not stable or supported", windows)
         self.assertIn("powershell -ExecutionPolicy Bypass -File experimental/windows/headroom-tray.ps1",
                       windows)
         self.assertIn("Windows 10/11 PowerShell 5.1", windows)
 
-    def test_widgets_hero_capture_exists(self):
+    def test_every_picture_the_readme_shows_exists(self):
         readme = self.readme()
-        reference = ("![Menu bar widget and compact dashboard, rendered from "
-                     "live fleet data](marketing/hr-widgets.png)")
-        self.assertIn(reference, readme)
-        self.assertTrue(os.path.exists(os.path.join(ROOT,
-                                                    "marketing/hr-widgets.png")))
+        pictures = re.findall(r"\]\((marketing/[^)]+)\)", readme)
+        self.assertTrue(pictures)
+        for picture in pictures:
+            self.assertTrue(os.path.exists(os.path.join(ROOT, picture)),
+                            picture)
+        for removed in ("hr-widgets.png", "headroom-demo.gif"):
+            self.assertNotIn(removed, readme)
 
 
 def scoped_account(name="fab", scoped_age=600, used_scoped=48.0, **overrides):
-    """A claude row carrying a model-scoped weekly pool, the shape ai-accounts
-    publishes and headroom's ingest bridge normalises to `scoped:<Name>`."""
+    """A claude row carrying a model scoped weekly pool, `scoped:<Name>`."""
     account = usage_account(name, **overrides)
     account["windows"]["scoped:Fable"] = {
         "used_percent": used_scoped, "resets_at": NOW + 86400,
@@ -2462,19 +2458,10 @@ def scoped_account(name="fab", scoped_age=600, used_scoped=48.0, **overrides):
 
 
 class ScopedWindowFreshnessTests(unittest.TestCase):
-    """Paul, 2026-08-18 05:2xZ: "why do we still have dead readings".
-
-    The scoped Fable gauge was dark for most of every hour on every account
-    because two numbers in two repositories disagreed: the ai-accounts
-    collector refreshes an account roughly once every 50 minutes (its
-    per-source-IP call budget) and this projection demanded every window be
-    under 30 minutes old. 5h and 7d can clear that bar because a live agent's
-    statusline tees the provider's own headers every turn. A weekly
-    model-scoped pool has no such source, so its ceiling is Paul's own
-    60-minute accuracy law and nothing tighter.
-
-    What must NOT change: the correctness gates. A scoped window renders on
-    weaker evidence than the account windows only with respect to AGE.
+    """A model scoped weekly pool changes slowly, so it is judged against
+    SCOPED_OBSERVATION_MAX_AGE on its own age, and an old 5h figure never
+    darkens it. What must not change: a row that is not ok, or has a missing
+    or future capture time, holds the pool like every other window.
     """
 
     def project(self, account, evaluated_at=NOW):
@@ -2489,9 +2476,7 @@ class ScopedWindowFreshnessTests(unittest.TestCase):
         self.assertEqual(window["observed_at"], NOW - 3000)
 
     def test_scoped_at_4000_seconds_is_stale(self):
-        """3700 s used to be the stale case; the ceiling is now the law plus
-        the 300 s serve cache (3900), because a reading the collector lawfully
-        serves at 3599 s is shown at up to 3899 s through RefreshGate."""
+        """The bar is one hour plus the 300 s serve cache (3900 s)."""
         row = self.project(scoped_account(scoped_age=4000))
         window = row["windows"]["scoped:Fable"]
         self.assertEqual(window["state"], "stale")
@@ -2507,7 +2492,7 @@ class ScopedWindowFreshnessTests(unittest.TestCase):
                 self.assertEqual(row["windows"]["scoped:Fable"]["state"],
                                  expected)
 
-    def test_the_shipped_ceiling_is_pauls_law_plus_the_serve_cache(self):
+    def test_the_shipped_bar_is_an_hour_plus_the_serve_cache(self):
         from headroom import dashboard
         self.assertEqual(widget.SCOPED_OBSERVATION_MAX_AGE,
                          3600 + dashboard.SERVE_MAX_AGE)
@@ -2519,9 +2504,8 @@ class ScopedWindowFreshnessTests(unittest.TestCase):
         self.assertEqual(row["windows"]["scoped:Fable"]["state"], "limited")
 
     # ------------- 5h and 7d past their own bar do not darken the pool
-    # (2026-08-18 07:5xZ: a Claude row's 5h and 7d are judged against the
-    # same collector ceiling as the scoped pool, see
-    # IdleSeatWindowFreshnessTests, so "aged out" means past 3900 s here.)
+    # (a Claude row's 5h and 7d share the scoped bar, see
+    # ClaudeRowFreshnessTests, so "aged out" means past 3900 s here)
     def test_5h_at_4000_seconds_is_stale(self):
         account = scoped_account(scoped_age=600)
         account["windows"]["5h"]["observed_at"] = NOW - 4000
@@ -2530,8 +2514,8 @@ class ScopedWindowFreshnessTests(unittest.TestCase):
         self.assertEqual(row["state"], "stale")
 
     def test_5h_at_4000_seconds_does_not_darken_the_scoped_pool(self):
-        """The 2026-08-18 shape one step further: session windows aged past
-        the ceiling, the Fable pool still well inside its own."""
+        """Session windows aged past the bar, the scoped pool still well
+        inside its own."""
         account = scoped_account(scoped_age=600)
         account["windows"]["5h"]["observed_at"] = NOW - 4000
         account["windows"]["7d"]["observed_at"] = NOW - 4000
@@ -2550,21 +2534,19 @@ class ScopedWindowFreshnessTests(unittest.TestCase):
             "last_observed_left_percent"], 52.0)
 
     # ------------------------------- the account row's stale flag, restated
-    def test_the_row_stale_flag_no_longer_darkens_a_fresh_scoped_pool(self):
-        """collect.external_claude_limits stamps stale=True past 720 s and
-        apply_integrity turns it into trust_state stale_observation. That is
-        an age statement about 5h/7d, not a correctness verdict, so a scoped
-        pool inside its own ceiling survives it. Measured live the same day on
-        claude-mzansiedge: held with no number, now current at 55 percent."""
+    def test_the_row_stale_flag_does_not_darken_a_fresh_scoped_pool(self):
+        """The row's stale flag is an age statement about 5h and 7d, so a
+        scoped pool inside its own bar survives it."""
         account = scoped_account(scoped_age=2500, stale=True,
-                                 trust_state="stale_observation",
                                  captured_at=NOW - 2500)
         row = self.project(account)
-        self.assertEqual(row["state"], "held")
+        self.assertEqual(row["state"], "stale")
         self.assertEqual(row["windows"]["scoped:Fable"]["state"], "current")
         self.assertEqual(row["windows"]["scoped:Fable"]["left_percent"], 52.0)
         for key in ("5h", "7d"):
-            self.assertEqual(row["windows"][key]["state"], "held")
+            self.assertEqual(row["windows"][key]["state"], "stale")
+            self.assertIsNotNone(
+                row["windows"][key]["last_observed_left_percent"])
 
     def test_a_capture_past_the_scoped_ceiling_is_not_current(self):
         """The scoped ceiling is applied to the ROW's capture time as well as
@@ -2577,18 +2559,16 @@ class ScopedWindowFreshnessTests(unittest.TestCase):
         self.assertEqual(row["windows"]["scoped:Fable"][
             "last_observed_left_percent"], 52.0)
 
-    def test_a_stale_observation_row_past_the_ceiling_holds_and_keeps_the_number(self):
-        """Both bars fail at once: trust_state stale_observation makes the
-        account held, and 4000 s is past the scoped ceiling, so the scoped
-        pool is not kept. Paul's other law still applies: the last verified
-        number stays on the page, greyed, with its age."""
+    def test_a_stale_row_past_the_ceiling_keeps_the_number_greyed(self):
+        """Both bars fail at once: the row is stale and 4000 s is past the
+        scoped bar, so the scoped pool is not kept current. The last number
+        stays on the page, greyed, with its age."""
         account = scoped_account(scoped_age=1000, stale=True,
-                                 trust_state="stale_observation",
                                  captured_at=NOW - 4000)
         row = self.project(account)
-        self.assertEqual(row["state"], "held")
+        self.assertEqual(row["state"], "stale")
         window = row["windows"]["scoped:Fable"]
-        self.assertEqual(window["state"], "held")
+        self.assertEqual(window["state"], "stale")
         self.assertIsNone(window["left_percent"])
         self.assertEqual(window["last_observed_left_percent"], 52.0)
         self.assertEqual(window["observed_at"], NOW - 1000)
@@ -2597,9 +2577,6 @@ class ScopedWindowFreshnessTests(unittest.TestCase):
     def test_every_correctness_gate_still_holds_the_scoped_pool(self):
         cases = {
             "not ok": {"ok": False},
-            "trust held": {"trust_state": "held"},
-            "duplicate identity": {"trust_state": "duplicate_identity"},
-            "dashboard only": {"trust_state": "dashboard_only"},
             "no capture time": {"captured_at": None},
             "capture in the future": {"captured_at": NOW + 60},
         }
@@ -2623,21 +2600,9 @@ class ScopedWindowFreshnessTests(unittest.TestCase):
         row = self.project(scoped_account(scoped_age=-60))
         self.assertEqual(row["windows"]["scoped:Fable"]["state"], "held")
 
-    def test_an_unpaid_seat_shows_no_scoped_number_at_all(self):
-        account = scoped_account(scoped_age=600, error_code="unpaid")
-        row = self.project(account)
-        self.assertEqual(row["state"], "held")
-        self.assertTrue(row["unpaid"])
-        window = row["windows"]["scoped:Fable"]
-        self.assertEqual(window["state"], "held")
-        self.assertIsNone(window["left_percent"])
-        self.assertIsNone(window["last_observed_left_percent"])
-
     # ----------------------------------------------------- knob and headline
     def test_the_env_override_is_honoured(self):
-        """Verify the knob EXISTS before trusting a negative test
-        (2026-08-10, the statusline Fable gauge round: a guessed variable name
-        silently read the real file and proved nothing)."""
+        """The knob exists and is read, so a negative test proves something."""
         with mock.patch.object(widget, "SCOPED_OBSERVATION_MAX_AGE", 1800):
             row = self.project(scoped_account(scoped_age=3000))
             self.assertEqual(row["windows"]["scoped:Fable"]["state"], "stale")
@@ -2681,41 +2646,29 @@ class ScopedWindowFreshnessTests(unittest.TestCase):
         self.assertEqual(row["windows"]["scoped:Opus"]["left_percent"], 90.0)
 
 
-class IdleSeatWindowFreshnessTests(unittest.TestCase):
-    """2026-08-18 07:4xZ, two hours after the scoped fix: account mzansiedge
-    showed 5h and 7d STALE (last observed 99 and 24) while its own
-    scoped:Fable was CURRENT at 55. Nobody had sat on the seat since 06:27Z,
-    so no tee could rescue the row, its captured_at was the collector's, and
-    the 30-minute bar called the collector's lawful 50-minute cadence dead by
-    arithmetic. The per-turn source that bar assumes exists only while an
-    agent is live on the seat.
-
-    The rule (steward ruling 07:5xZ): ONE ceiling for every window on a
-    Claude row, SCOPED_OBSERVATION_MAX_AGE, whatever the row's routing_basis.
-    The first cut kept a tee-fresh row on the tee bar 1800 and the verifier
-    showed it flaps (a newer tee reading judged stale at 1801 s, then the
-    older collector reading judged current at 3900), so the tee case is gone
-    and routing_basis is not read by the widget at all. The choice is made
-    once and used for the account state and the per window state alike.
+class ClaudeRowFreshnessTests(unittest.TestCase):
+    """A Claude reading arrives only while Claude Code is in use, so every
+    window on a Claude row is judged against SCOPED_OBSERVATION_MAX_AGE, the
+    same bar as a scoped pool, for the account state and the per window
+    state alike. Codex rows keep OBSERVATION_MAX_AGE.
     """
 
     def project(self, account, evaluated_at=NOW):
         return widget.project(usage_snapshot(account), evaluated_at)["accounts"][0]
 
     def idle_row(self, age, **overrides):
-        """A Claude row whose captured_at and both windows are ``age`` old:
-        the idle seat shape, 5h 99 left and 7d 24 left as measured. It
-        carries no routing_basis unless the caller sets one."""
+        """A Claude row whose captured_at and both windows are ``age`` old,
+        with 5h 99 left and 7d 24 left."""
         used5 = overrides.pop("used5", 1.0)
         used7 = overrides.pop("used7", 76.0)
-        account = usage_account("mzansiedge", used5=used5, used7=used7,
+        account = usage_account("idle", used5=used5, used7=used7,
                                 captured_at=NOW - age)
         for key in ("5h", "7d"):
             account["windows"][key]["observed_at"] = NOW - age
         account.update(overrides)
         return account
 
-    # ------------------------------------------------------- the idle seat
+    # ------------------------------------------------- an idle Claude row
     def test_an_idle_claude_row_at_2500_seconds_is_current(self):
         row = self.project(self.idle_row(2500))
         self.assertEqual(row["state"], "current")
@@ -2744,30 +2697,12 @@ class IdleSeatWindowFreshnessTests(unittest.TestCase):
                 self.assertEqual(row["windows"]["5h"]["state"], expected)
                 self.assertEqual(row["windows"]["7d"]["state"], expected)
 
-    # ------------------------------ one ceiling whatever the routing_basis
-    def test_every_routing_basis_takes_the_same_ceiling(self):
-        """The tee-fresh special case is gone: a row the rescue rebased on
-        its own tee is judged like any other Claude row, so a seat whose agent
-        just went quiet cannot read stale at 1801 s and current again on an
-        older collector reading a collect later."""
-        for basis in ("tee-fresh", "collector", "", None, 7):
-            with self.subTest(basis=basis, age=2500):
-                row = self.project(self.idle_row(2500, routing_basis=basis))
-                self.assertEqual(row["state"], "current")
-                self.assertEqual(row["windows"]["5h"]["state"], "current")
-                self.assertEqual(row["windows"]["7d"]["state"], "current")
-            with self.subTest(basis=basis, age=4000):
-                row = self.project(self.idle_row(4000, routing_basis=basis))
-                self.assertEqual(row["state"], "stale")
-                self.assertEqual(row["windows"]["5h"]["state"], "stale")
-
     def test_the_bar_table(self):
         """The one place the choice is made, read directly."""
         self.assertEqual(widget.OBSERVATION_MAX_AGE, 1800)
         self.assertEqual(widget.SCOPED_OBSERVATION_MAX_AGE, 3600 + 300)
         for row in ({"provider": "claude"},
-                    {"provider": "claude", "routing_basis": "tee-fresh"},
-                    {"provider": "claude", "routing_basis": "collector"}):
+                    {"provider": "claude", "note": "an extra field"}):
             with self.subTest(row=row):
                 self.assertEqual(widget._observation_max_age(row),
                                  widget.SCOPED_OBSERVATION_MAX_AGE)
@@ -2780,31 +2715,30 @@ class IdleSeatWindowFreshnessTests(unittest.TestCase):
         self.assertEqual(widget._observation_max_age(
             {"provider": "codex"}, scoped=True),
             widget.SCOPED_OBSERVATION_MAX_AGE)
-        self.assertFalse(hasattr(widget, "TEE_ROUTING_BASIS"))
 
     # -------------------------------- the two places cannot disagree
     def test_account_state_and_window_state_take_the_same_bar(self):
         """The row's capture time and each window's observed_at are judged
-        against ONE bar: nothing is current at the row and stale at the
-        window, or the other way round, at any age or basis."""
-        for basis in (None, "tee-fresh"):
+        against one bar: nothing is current at the row and stale at the
+        window, or the other way round, at any age."""
+        for basis in (None, "an extra field"):
             for age, expected in ((2500, "current"), (4000, "stale")):
                 with self.subTest(basis=basis, age=age):
                     account = self.idle_row(age)
                     if basis:
-                        account["routing_basis"] = basis
+                        account["note"] = basis
                     row = self.project(account)
                     states = {row["state"]} | {
                         row["windows"][key]["state"] for key in ("5h", "7d")}
                     self.assertEqual(states, {expected})
 
     def test_the_dashboard_projection_agrees_with_the_widget(self):
-        for basis in (None, "tee-fresh"):
+        for basis in (None, "an extra field"):
             for age in (2500, 4000):
                 with self.subTest(basis=basis, age=age):
                     account = self.idle_row(age)
                     if basis:
-                        account["routing_basis"] = basis
+                        account["note"] = basis
                     plain = widget.project(usage_snapshot(account), NOW)[
                         "accounts"][0]
                     rich = widget.project_dashboard(
@@ -2816,19 +2750,19 @@ class IdleSeatWindowFreshnessTests(unittest.TestCase):
 
     # ------------------------------------------------- what did not move
     def test_a_scoped_window_is_unchanged_either_way(self):
-        for basis in (None, "tee-fresh"):
+        for basis in (None, "an extra field"):
             with self.subTest(basis=basis):
-                account = scoped_account("mzansiedge", scoped_age=3000)
+                account = scoped_account("idle", scoped_age=3000)
                 if basis:
-                    account["routing_basis"] = basis
+                    account["note"] = basis
                 row = self.project(account)
                 self.assertEqual(row["windows"]["scoped:Fable"]["state"],
                                  "current")
                 self.assertEqual(
                     row["windows"]["scoped:Fable"]["left_percent"], 52.0)
-                account = scoped_account("mzansiedge", scoped_age=4000)
+                account = scoped_account("idle", scoped_age=4000)
                 if basis:
-                    account["routing_basis"] = basis
+                    account["note"] = basis
                 row = self.project(account)
                 self.assertEqual(row["windows"]["scoped:Fable"]["state"],
                                  "stale")
@@ -2857,14 +2791,8 @@ class IdleSeatWindowFreshnessTests(unittest.TestCase):
         self.assertEqual(widget.project(snapshot, NOW)["accounts"][0]["state"],
                          "stale")
         for label, override in (("not ok", {"ok": False}),
-                                ("trust held", {"trust_state": "held"}),
-                                ("duplicate", {"trust_state":
-                                               "duplicate_identity"}),
-                                ("dashboard only", {"trust_state":
-                                                    "dashboard_only"}),
                                 ("no capture", {"captured_at": None}),
-                                ("future capture", {"captured_at": NOW + 60}),
-                                ("unpaid", {"error_code": "unpaid"})):
+                                ("future capture", {"captured_at": NOW + 60})):
             with self.subTest(gate=label):
                 row = self.project(self.idle_row(2500, **override))
                 self.assertEqual(row["state"], "held", label)
@@ -2873,104 +2801,15 @@ class IdleSeatWindowFreshnessTests(unittest.TestCase):
     def test_the_state_enum_is_untouched(self):
         seen = set()
         for age in (100, 2500, 4000):
-            for override in ({}, {"routing_basis": "tee-fresh"},
-                             {"used5": 100.0}, {"ok": False},
-                             {"error_code": "unpaid"}):
+            for override in ({}, {"used5": 100.0}, {"ok": False}):
                 row = self.project(self.idle_row(age, **override))
                 seen.add(row["state"])
                 seen.update(w["state"] for w in row["windows"].values())
         self.assertEqual(seen, {"current", "limited", "stale", "held"})
 
-    def test_routing_basis_never_leaks_into_the_widget_contract(self):
-        row = self.project(self.idle_row(2500, routing_basis="tee-fresh"))
+    def test_the_widget_contract_carries_no_extra_row_fields(self):
+        row = self.project(self.idle_row(2500, note="an extra field"))
         self.assertEqual(set(row), {"name", "provider", "state", "windows"})
-        rendered = json.dumps(widget.project(
-            usage_snapshot(self.idle_row(2500, routing_basis="tee-fresh")),
-            NOW)).lower()
-        self.assertNotIn("tee-fresh", rendered)
-        self.assertNotIn("routing_basis", rendered)
-
-    def test_the_public_snapshot_does_not_carry_routing_basis(self):
-        """The widget does not read the basis, so the public feed does not
-        carry it (the first cut added it to collect.PUBLIC_FIELDS; reverted
-        with the tee case)."""
-        from headroom import collect
-        self.assertNotIn("routing_basis", collect.PUBLIC_FIELDS)
-        self.assertNotIn("tee_note", collect.PUBLIC_FIELDS)
-
-
-class CollectorIngestAgeDefaultTests(unittest.TestCase):
-    """The second writer (2026-08-18, verifier finding 4, live at 07:52:18Z
-    run 805cff46). headroom-serve runs with HEADROOM_EXTERNAL_CLAUDE_MAX_AGE
-    3600 in its unit environment, but any headroom CLI whose snapshot has gone
-    old collects INLINE with no such environment and the code default. At
-    720 that default marked idle seats stale True at 735 s, apply_integrity
-    stamped them stale_observation, and the widget showed them HELD until the
-    serve unit collected again, whatever bar the widget used. The code
-    default is now the unit's value, so every writer of the snapshot agrees.
-    """
-
-    EMAIL = "seat@example.com"
-
-    def setUp(self):
-        from headroom import collect
-        self.collect = collect
-        self.directory = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, self.directory, ignore_errors=True)
-        self.snapshot = os.path.join(self.directory, "usage-private.json")
-
-    def source_row(self, age):
-        captured = NOW - age
-        return {"name": "claude-mzansiedge", "provider": "claude", "ok": True,
-                "stale": False, "email": self.EMAIL, "captured_at": captured,
-                "windows": {
-                    "5h": {"used_percent": 1.0, "resets_at": NOW + 1800,
-                           "observed_at": captured},
-                    "7d": {"used_percent": 76.0, "resets_at": NOW + 86400,
-                           "observed_at": captured}}}
-
-    def ingest(self, age):
-        with open(self.snapshot, "w") as handle:
-            json.dump({"schema_version": 1, "generated": NOW - 60,
-                       "accounts": [self.source_row(age)]}, handle)
-        with mock.patch.object(self.collect, "EXTERNAL_CLAUDE_SNAPSHOT",
-                               self.snapshot):
-            return self.collect.external_claude_limits(
-                "mzansiedge", {"email": self.EMAIL}, NOW)
-
-    def test_the_code_default_is_the_units_value(self):
-        self.assertEqual(self.collect.EXTERNAL_CLAUDE_MAX_AGE, 3600)
-        source = inspect.getsource(self.collect)
-        self.assertIn(
-            'paths.env_int("HEADROOM_EXTERNAL_CLAUDE_MAX_AGE", 3600)', source)
-        self.assertNotIn(
-            'paths.env_int("HEADROOM_EXTERNAL_CLAUDE_MAX_AGE", 720)', source)
-
-    def test_a_2500_second_old_row_is_not_marked_stale_by_the_default(self):
-        verdict, payload = self.ingest(2500)
-        self.assertEqual(verdict, "ingest")
-        self.assertIs(payload["stale"], False)
-        self.assertEqual(payload["captured_at"], NOW - 2500)
-
-    def test_the_ingest_boundary_is_the_60_minute_law(self):
-        for age, stale in ((3600, False), (3601, True)):
-            with self.subTest(age=age):
-                verdict, payload = self.ingest(age)
-                self.assertEqual(verdict, "ingest")
-                self.assertIs(payload["stale"], stale)
-
-    def test_the_ingested_idle_row_projects_current_on_the_widget(self):
-        """End to end for the measured case: an inline collect at 2500 s
-        hands the widget a row it shows current, not held."""
-        verdict, payload = self.ingest(2500)
-        self.assertEqual(verdict, "ingest")
-        account = usage_account("mzansiedge", captured_at=payload["captured_at"],
-                                stale=payload["stale"])
-        account["windows"] = payload["windows"]
-        row = widget.project(usage_snapshot(account), NOW)["accounts"][0]
-        self.assertEqual(row["state"], "current")
-        self.assertEqual(row["windows"]["5h"]["left_percent"], 99.0)
-        self.assertEqual(row["windows"]["7d"]["left_percent"], 24.0)
 
 
 _SCOPED_TAIL = r"""
@@ -2981,11 +2820,10 @@ _SCOPED_TAIL = r"""
     left_percent: state === "current" ? left : null,
     last_observed_left_percent: state === "current" ? null : left,
     resets_at: nowS + 3600, observed_at: nowS - age });
-  // The live 2026-08-18 05:2xZ shape: the SERVER demoted the session windows
-  // (then at 30 minutes; since 07:5xZ a Claude row's bar is the collector
-  // ceiling, so at 2500 s this row is a server demotion the client must keep,
-  // never re-promote), the weekly Fable pool 50 minutes old and still inside
-  // its own ceiling. The __display block is what widget.project published.
+  // The server demoted the session windows (a demotion the client must keep,
+  // never re-promote), while the weekly scoped pool, 50 minutes old, is
+  // still inside its own bar. The __display block is what widget.project
+  // published.
   const aged = { name: "sys", provider: "claude", captured_at: nowS - 2500,
     windows: { "5h": {}, "7d": {}, "scoped:Fable": {} },
     __display: { state: "stale",
@@ -3028,7 +2866,7 @@ _IDLE_SEAT_TAIL = r"""
     __display: { state: "current",
       windows: { "5h": win("current", 99, age), "7d": win("current", 24, age),
                  "scoped:Fable": win("current", 55, 3000) } } });
-  // The same ages on a codex row (weekly only, 5h lifted).
+  // The same ages on a codex row (weekly only, no 5h).
   const codex = (age) => ({ name: "cx", provider: "codex",
     captured_at: nowS - age,
     windows: { "7d": {} },
@@ -3059,12 +2897,9 @@ _IDLE_SEAT_TAIL = r"""
 """
 
 
-class IdleSeatDashboardJS(unittest.TestCase):
+class IdleClaudeRowDashboardJS(unittest.TestCase):
     """The page judges a Claude row's captured_at, 5h and 7d against the same
-    collector ceiling /widget.json uses (2026-08-18 07:5xZ). Before this the
-    template re-judged them client side at 1800, so an idle seat the feed
-    called current from minute 30 to 60 of the collector cycle was grey on
-    the page at 127.0.0.1:8377. Three surfaces, one snapshot, one answer."""
+    bar /widget.json uses, so the page and the feed give one answer."""
 
     @staticmethod
     def _harness():
@@ -3136,10 +2971,8 @@ class ScopedWindowDashboardJS(unittest.TestCase):
     """The page must say what the feed says.
 
     The dashboard re-derives every state in the browser from the raw account
-    plus the server projection. Before 2026-08-18 windowState handed a scoped
-    pool the ACCOUNT row's demotion, so fixing widget.project alone would have
-    left /widget.json green and the page at 127.0.0.1:8377 grey for the same
-    number. Three surfaces, one snapshot, one answer.
+    plus the server projection; a scoped pool must not take the account
+    row's demotion on the page when the feed keeps it current.
     """
 
     @staticmethod

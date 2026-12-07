@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# headroom launcher — runs the package from the repo checkout, no install step.
+# headroom launcher: runs the package from the cloned folder, no install step.
 set -euo pipefail
 SOURCE="${BASH_SOURCE[0]}"
 while [ -L "$SOURCE" ]; do  # resolve symlinks (install.sh links from ~/.local/bin)

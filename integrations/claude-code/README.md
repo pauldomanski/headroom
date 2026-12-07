@@ -1,71 +1,43 @@
-# Claude Code integration
+# Claude Code integration: the status line
 
-Two plug-ins, both optional, both 30-second installs.
+headroom takes its Claude figures from the JSON document Claude Code hands to
+its status line command. Adding the status line is the one step that makes a
+Claude account readable.
 
-## 1. Live headroom in your status line
+## Add it
 
-Shows the account your session is running on with its color-coded 5h/7d usage
-(percent *used*, green→red as it fills), and who the rotator would pick next
-when you're running low:
-
-```
-work · 5h 82% · 7d 47% · next: personal
-```
-
-(the `next:` hint appears once the current account's 5h window passes 75%.)
-
-Add to `~/.claude/settings.json`:
+In the `settings.json` of each Claude Code config home you listed with
+`headroom connect` (by default `~/.claude/settings.json`; for another home,
+`<that home>/settings.json`), add or merge:
 
 ```json
-{
-  "statusLine": {
-    "type": "command",
-    "command": "headroom statusline"
-  }
-}
+{"statusLine": {"type": "command", "command": "headroom statusline"}}
 ```
 
-(If `headroom` isn't on your PATH, use the absolute path to `bin/headroom`.)
+`headroom` must be on the `PATH` Claude Code sees. If it is not, give the
+full path to the installed link, for example `~/.local/bin/headroom statusline`.
 
-## 2. The /rotator skill
+## What it does
 
-Lets Claude Code rotate accounts for you: when a session dies on a usage
-limit, say "rotate the account" (or type `/rotator`) and Claude runs the
-headroom engine, cools the exhausted login down, and hands you the next one.
+Each time Claude Code redraws the status line it runs the command with a
+JSON document on standard input. When the document carries a `rate_limits`
+object (some plans, after the first answer of a session), `headroom
+statusline`:
 
-Install by copying the skill into your personal skills directory:
+1. takes `five_hour` and `seven_day` (and any `seven_day_<model>` window),
+   each with `used_percentage` and `resets_at`;
+2. writes them, with the time, to `~/.headroom/state/claude-readings/` for
+   the config home the session runs on (`CLAUDE_CONFIG_DIR`, or `~/.claude`
+   when it is unset), atomically;
+3. prints one line, for example `work · 5h 64% left · 7d 81% left`.
 
-```bash
-mkdir -p ~/.claude/skills
-cp -r integrations/claude-code/skills/rotator ~/.claude/skills/
-```
+Without `rate_limits` nothing is written and the line says so, or shows the
+last stored reading with its age. The command never fails a redraw: on any
+error it still prints a line and exits 0.
 
-Restart Claude Code and type `/rotator`.
+It does not read Claude Code's sign in, does not collect, and sends nothing.
 
-## 3. Automatic handoff (on by default)
+## Only one status line
 
-Automatic handoff is on unless you turn it off — `headroom setup` asks, and
-`{"routing": {"auto_handoff": false}}` in `~/.headroom/config.json` disables
-it. Launch interactive sessions through `headroom claude`. Headroom injects
-private per-run hooks through `--settings`; it does not edit this file. A
-missing hook handshake leaves Claude running and disables automation. Your own
-`--settings` is merged under those hooks and launches supervised; a document
-that would suppress them refuses the launch instead.
-
-Conversation history, model-family routing, and the latest cwd carry. Background
-tasks, MCP connections/approvals, permission approvals/mode, and other
-ephemeral launch flags do not. See `docs/KNOWN-LIMITS.md`, especially the
-interrupted-tool double-execution warning and the pending macOS E2E gate.
-
-## 4. Keeping usage fresh in the background (optional)
-
-`headroom serve` refreshes on demand, and `headroom status`/`pick` refresh
-automatically when the snapshot is stale — cron is NOT required. But if you
-want the dashboard warm at all times:
-
-```bash
-# crontab -e   (Linux)
-*/10 * * * * /path/to/headroom/bin/headroom collect >/dev/null 2>&1
-```
-
-macOS: `launchctl` works the same way, or just keep a `headroom serve` tab open.
+Claude Code runs one status line command per config home. If you already use
+another, headroom's has to be the one that runs for readings to be stored.

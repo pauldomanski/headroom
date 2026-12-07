@@ -64,8 +64,7 @@ function esc(v) {
 }
 function clamp(v, lo, hi) { return Math.min(hi, Math.max(lo, v)); }
 function hrTone(left) {
-  /* Paul, 2026-08-21: "Use the pages and match the widget to the pages."
-     The page's three bucket ladder; no reading colours orange. */
+  /* The dashboard's three step ladder; no reading colours orange. */
   return left == null || !Number.isFinite(left) ? "unknown"
     : left >= 60 ? "green" : left >= 25 ? "yellow" : "red";
 }
@@ -125,7 +124,7 @@ function hrView(data) {
   const demote = fresh.state !== "current";
   const rawAccounts = Array.isArray(data.accounts) ? data.accounts : [];
   const accts = rawAccounts.map((a) => hrAccount(a, demote));
-  /* headline: never trust the feed's numbers — derive the fleet's average 5h
+  /* headline: never trust the feed's numbers; derive the average 5h
      battery from LIVE windows only: a current 5h window contributes its
      left_percent, a limited one an honest 0; held/stale windows never move
      the average, whatever the feed claims. */

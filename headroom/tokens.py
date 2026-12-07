@@ -55,7 +55,7 @@ MAX_TRACKED_FILES = 50_000
 MAX_SERIALIZED_STATE_BYTES = 24 * 1024 * 1024
 COMPACT_AFTER_SECONDS = 30 * 86400
 WARM_FOLD_MEASURE_BATCH = 1024
-HANDOFF_MARKER_SCHEMA = "headroom_token_copy@1"
+COPY_MARKER_SCHEMA = "headroom_token_copy@1"
 COUNT_KEYS = ("input", "output", "cache_read", "cache_creation", "total",
               "grand_total")
 FAMILY_LABELS = ("fable", "opus", "sonnet", "haiku", "gpt", "other")
@@ -172,26 +172,30 @@ def _is_extra_root(account):
 
 
 def _current_extra_root_attribution(account, accounts):
-    """Resolve a verified Claude extra-root email to one registry slot name."""
+    """Match a Claude extra root to the one listed account with its email.
+
+    Emails come from Claude Code's own settings file (``.claude.json``) in
+    each config home, read only; a root matching no account, or several,
+    is not attributed.
+    """
     if account.get("provider") != "claude" or not _is_extra_root(account):
         return None
-    names_by_email = collections.defaultdict(set)
-    for candidate in accounts:
-        if _is_extra_root(candidate):
-            continue
-        email = candidate.get("expected_email")
-        name = candidate.get("name")
-        if isinstance(email, str) and isinstance(name, str):
-            names_by_email[email.strip().casefold()].add(name)
     try:
-        # Local import avoids collect.py -> tokens.py's module-load cycle. The
-        # collector identity probe is read-only for the selected config home.
+        # Local import avoids collect.py -> tokens.py's module-load cycle.
         from . import collect as usage_collect
-        identity = usage_collect.claude_identity(account["home"])
-        email = identity.get("email") if isinstance(identity, dict) else None
-        if identity.get("verified") is not True or not isinstance(email, str):
+        email = usage_collect.claude_email(account["home"])
+        if not isinstance(email, str):
             return None
-        matches = names_by_email.get(email.strip().casefold(), set())
+        wanted = email.strip().casefold()
+        matches = set()
+        for candidate in accounts:
+            if _is_extra_root(candidate) \
+                    or candidate.get("provider") != "claude" \
+                    or not isinstance(candidate.get("name"), str):
+                continue
+            other = usage_collect.claude_email(candidate.get("home") or "")
+            if isinstance(other, str) and other.strip().casefold() == wanted:
+                matches.add(candidate["name"])
         return next(iter(matches)) if len(matches) == 1 else None
     except Exception:
         return None
@@ -259,22 +263,14 @@ def _record(line):
         return None
 
 
-def handoff_marker_line():
-    """One content-free JSONL boundary appended to every handoff target."""
-    return (json.dumps({
-        "type": "headroom_handoff",
-        "headroom": {
-            "schema": HANDOFF_MARKER_SCHEMA,
-            "copied_prefix": True,
-        },
-    }, separators=(",", ":")) + "\n").encode("utf-8")
-
-
-def _handoff_prefix_end(value):
+def _copied_prefix_end(value):
+    """True for the boundary record older headroom versions wrote after a
+    copied log prefix. The records before it are already counted in the log
+    they came from, so counting restarts after it."""
     metadata = value.get("headroom") if isinstance(value, dict) else None
     return (value.get("type") == "headroom_handoff"
             and isinstance(metadata, dict)
-            and metadata.get("schema") == HANDOFF_MARKER_SCHEMA
+            and metadata.get("schema") == COPY_MARKER_SCHEMA
             and metadata.get("copied_prefix") is True)
 
 
@@ -671,10 +667,10 @@ def _parse_stream(handle, provider, start=0, previous=None, end=None, now=None):
         record = _record(line)
         if record is None:
             return
-        if _handoff_prefix_end(record):
-            # Everything through this boundary was already attributed to the
-            # source slot. Retain counter/dedupe/model context only, so target
-            # continuation records produce exact deltas.
+        if _copied_prefix_end(record):
+            # Everything through this boundary is counted in the log it was
+            # copied from. Keep counter, dedupe and model context only, so the
+            # records after it produce exact deltas.
             days = {}
             first_event_ts = None
             last_event_ts = None

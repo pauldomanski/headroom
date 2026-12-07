@@ -6,14 +6,13 @@ import os
 import stat
 import sys
 import tempfile
-import time
 import unittest
 from contextlib import redirect_stderr
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import tests  # noqa: E402,F401 — hermetic bootstrap; see tests/__init__.py
+import tests  # noqa: E402,F401 hermetic bootstrap; see tests/__init__.py
 
 from headroom import collect, history, paths, registry
 
@@ -558,7 +557,7 @@ class CollectHistoryHookTests(unittest.TestCase):
         return (
             mock.patch.object(registry, "load", return_value=self.config),
             mock.patch.object(registry, "accounts", return_value=[]),
-            mock.patch.object(registry, "apply_pins", return_value=[]),
+            mock.patch.object(registry, "backfill_ids", return_value=[]),
             mock.patch.object(registry, "dashboard_settings",
                               return_value={"redact_emails": False}),
             mock.patch.object(collect, "collect", return_value=self.private),

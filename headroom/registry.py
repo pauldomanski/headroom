@@ -1,38 +1,38 @@
-"""Account registry: load, validate, and query config.json.
+"""Account list: load, validate and save config.json.
 
-The registry is intentionally boring. Each account is a named *slot* bound to
-one provider and one isolated CLI config home. Identity (email, plan) is
-*discovered* from the provider at collect time, never trusted from config —
-config only records what the operator expects, so a clobbered login can be
-detected.
+Each account is a name, a provider and the config home its CLI already
+uses. headroom reads the account's usage from there (see collect.py); it
+never signs in, never changes the folder and never chooses between accounts.
 
 Config shape (schema_version 1)::
 
     {
       "schema_version": 1,
-      "dashboard": {"theme": "midnight", "title": "AI Fleet",
-                     "redact_emails": false, "port": 8377,
-                     "token_extra_roots": [
-                       {"label": "server-cli", "provider": "claude",
-                        "path": "/home/me/.claude"}
-                     ]},
+      "dashboard": {"theme": "midnight", "title": "AI Usage",
+                    "redact_emails": true, "port": 8377,
+                    "token_stats": false,
+                    "token_extra_roots": [
+                      {"label": "server-cli", "provider": "claude",
+                       "path": "/home/me/other-claude-home"}
+                    ]},
       "accounts": [
         {"id": "3f62ad91b7c4", "name": "personal", "provider": "claude",
-         "home": "~/.claude",  # or ~/.headroom/homes/personal
-         "expected_email": "me@example.com",  # optional but recommended
-         "reserved": false}    # optional: true = tracked but never routed to
+         "home": "/home/me/.claude"},
+        {"id": "9a01cc35d2e8", "name": "codex", "provider": "codex",
+         "home": "/home/me/.codex"}
       ]
     }
 
-A ``reserved: true`` account is still collected and shown on the dashboard,
-but routing never selects it: not for `pick`/`env`, not as a launch account,
-and never as a rotation/handoff target. Use it for a slot that belongs to
-some other workflow and must not be consumed by automatic rotation.
+Configs written by headroom 0.2 may carry keys this version no longer uses
+(``routing`` and, on accounts, ``reserved``, ``expected_email`` and others).
+They still load: the keys are ignored, one plain line says so, and the next
+save leaves them out.
 """
 import contextlib
 import hashlib
 import os
 import re
+import sys
 import uuid
 
 from . import locks, paths
@@ -43,54 +43,37 @@ ID_RE = re.compile(r"^[0-9a-f]{12,32}$")
 VIRTUAL_ID_RE = re.compile(r"^x-[0-9a-f]{24}$")
 DEFAULT_DASHBOARD = {
     "theme": "midnight",
-    "title": "AI Fleet",
+    "title": "AI Usage",
     "redact_emails": True,
     "port": 8377,
     "token_stats": False,
 }
 
-# Model-family -> provider. `pick`/`run` accept any model string; family()
-# reduces it to one of these.
-FAMILY_PROVIDER = {
-    "opus": "claude",
-    "sonnet": "claude",
-    "haiku": "claude",
-    "fable": "claude",
-    "claude": "claude",
-    "codex": "codex",
-    "gpt": "codex",
-}
+# Keys from earlier versions that are read past, never acted on.
+LEGACY_TOP_KEYS = ("routing",)
+LEGACY_ACCOUNT_KEYS = (
+    "reserved", "handoff_group", "shared_desktop", "pinned_usage_org",
+    "expected_email", "status", "held", "pooled", "eligible", "rank",
+    "cooldown", "cooldown_until",
+)
+
+#: Set to True to keep the legacy line quiet (the status line does).
+QUIET_LEGACY = False
+_LEGACY_SAID = []
 
 
 class RegistryError(ValueError):
     pass
 
 
-def family(model):
-    model = (model or "").lower().strip()
-    for name in ("fable", "opus", "sonnet", "haiku", "codex", "gpt"):
-        if name in model:
-            return "codex" if name == "gpt" else name
-    if not model or "claude" in model:
-        return "claude"
-    # An unknown model must not silently route as generic Claude — a typo'd
-    # scoped model would bypass its own weekly cap.
-    raise RegistryError(
-        f"unknown model family: {model!r} (use opus/sonnet/haiku/claude/codex)")
-
-
-def family_provider(fam):
-    return FAMILY_PROVIDER.get(fam, "claude")
-
-
 def expand(path):
-    # realpath so two paths that resolve to the same home (one via a symlink)
-    # canonicalize identically for storage and duplicate detection
+    # realpath so two spellings of one folder (one via a symlink) compare
+    # equal for storage and for the duplicate check
     return os.path.realpath(os.path.abspath(os.path.expanduser(path)))
 
 
 def virtual_slot_id(label, provider, home):
-    """Return the stable, non-registry namespace ID for an extra token root."""
+    """The stable ID of an extra token root (not an account)."""
     identity = "\0".join((label, provider, expand(home)))
     return "x-" + hashlib.sha256(identity.encode("utf-8")).hexdigest()[:24]
 
@@ -139,90 +122,12 @@ def _token_extra_root_entries(config):
     return entries
 
 
-# ---------------------------------------------------------------------------
-# TWO ROWS MAY NAME ONE FOLDER. TWO CHAINS MAY NOT LIVE IN IT.
-#
-# WHY THIS EXISTS (2026-08-21). This validator runs inside `load()`, which runs
-# in MANY processes, the router and Paul's accounts panel among them. It used
-# to refuse the WHOLE config the moment two rows shared a home string, so when
-# the dmux lane correctly repointed the ops row onto homes/claude-mzansiedge,
-# every consumer that loads the registry died at once. Paul's accounts panel
-# went empty, the model menu's effort read n/a, and the line he saw was this
-# one. His words: "Oh no, not this again. This is the worst of all."
-#
-# Nothing was ambiguous. The mzansiedge account still names that folder as its
-# own home, its chain being in the vault exactly as getdomanski's is. One
-# folder, one chain in it, and no way to confuse whose credential is whose.
-#
-# The check tested a PROXY, whether two rows share a string, instead of the
-# property it defends: could two accounts be READ FROM one directory. Same
-# defect, same day, as ai-accounts/bin/collect.py validate_registry.
-#
-# COST, which is dmux's condition and the reason for the shape. The fast path
-# is unchanged: while no two rows share a string, nothing here runs at all and
-# `load()` costs exactly what it always did. The resolver is consulted ONLY in
-# the case that used to raise, which is rare and already exceptional.
-#
-# WITHOUT THE RESOLVER WE REFUSE, exactly as before. A registry that cannot be
-# proved safe must not load, and a missing estate tree is precisely the box
-# where the old string rule was the whole truth anyway.
-def _estate_credloc():
-    """The estate resolver, through collect.py's ONE loader, or None.
-
-    Imported lazily and deliberately. collect.py imports registry at module
-    load, so a top level import here would be a cycle; and this is only ever
-    reached on the exceptional path, so the cost is paid nowhere else.
-
-    It calls collect.estate_credloc rather than repeating its loader because
-    the recorded pain in this estate is a rule written out three times in
-    three files that then disagreed. One implementation, one behaviour, one
-    place to fix."""
-    try:
-        from . import collect as _collect
-        return _collect.estate_credloc()
-    except Exception:
-        return None
-
-
-def _refuse_only_a_real_collision(accounts, name, resolved):
-    """Raise unless the folder holds at most one account's live chain."""
-    sharers = [row.get("name") for row in accounts
-               if isinstance(row, dict) and expand(row.get("home") or "") == resolved]
-    credloc = _estate_credloc()
-    if credloc is None:
-        raise RegistryError(
-            f"account {name}: home {resolved} already used by another account")
-    read_from = set()
-    for row in accounts:
-        if not isinstance(row, dict):
-            continue
-        try:
-            location = credloc.resolve(row, accounts)
-        except Exception:
-            raise RegistryError(
-                f"account {name}: home {resolved} already used by another "
-                f"account, and the estate resolver could not say whether that "
-                f"is a real collision")
-        directory = (location or {}).get("dir")
-        if not directory:
-            # nothing to read, so nothing to collide with. A vaulted account
-            # is LAWFUL: mzansiedge and getdomanski are both in that state.
-            continue
-        key = os.path.realpath(directory)
-        if key in read_from:
-            raise RegistryError(
-                f"account {name}: home {resolved} would be read as the "
-                f"credential directory for more than one account "
-                f"({', '.join(sorted(str(n) for n in sharers))})")
-        read_from.add(key)
-
-
 def validate(config):
     if not isinstance(config, dict) or config.get("schema_version") != 1:
         raise RegistryError("config.json missing or wrong schema_version (expected 1)")
     accounts = config.get("accounts")
     if not isinstance(accounts, list) or not accounts:
-        raise RegistryError("config.json has no accounts; run `headroom setup`")
+        raise RegistryError("config.json has no accounts; run `headroom connect`")
     names, homes, ids = set(), set(), set()
     for account in accounts:
         if not isinstance(account, dict):
@@ -248,57 +153,90 @@ def validate(config):
             if slot_id in ids:
                 raise RegistryError(f"account {name}: duplicate id {slot_id!r}")
             ids.add(slot_id)
-        # Optional fields, including generation IDs, remain load-compatible so
-        # a collector can backfill legacy configs under the normal config lock.
-        if "shared_desktop" in account \
-                and not isinstance(account["shared_desktop"], bool):
-            raise RegistryError(
-                f"account {name}: shared_desktop must be true or false")
-        if "reserved" in account \
-                and not isinstance(account["reserved"], bool):
-            raise RegistryError(
-                f"account {name}: reserved must be true or false")
-        if "handoff_group" in account:
-            group = account["handoff_group"]
-            if not isinstance(group, str) or not group.strip():
-                raise RegistryError(
-                    f"account {name}: handoff_group must be a non-empty string")
         resolved = expand(home)
         if resolved in homes:
-            _refuse_only_a_real_collision(accounts, name, resolved)
+            raise RegistryError(
+                f"account {name}: home {resolved} is already listed for "
+                f"another account")
         names.add(name)
         homes.add(resolved)
     _token_extra_root_entries(config)
     return config
 
 
+def legacy_keys(config):
+    """The keys from earlier versions present in this config, sorted."""
+    found = {key for key in LEGACY_TOP_KEYS if key in config}
+    for account in config.get("accounts") or []:
+        if isinstance(account, dict):
+            found.update(key for key in LEGACY_ACCOUNT_KEYS if key in account)
+    return sorted(found)
+
+
+def _say_legacy_once(config):
+    keys = legacy_keys(config)
+    if keys and not QUIET_LEGACY and not _LEGACY_SAID:
+        _LEGACY_SAID.append(True)
+        try:
+            print("headroom: config.json has settings this version no longer "
+                  f"uses ({', '.join(keys)}); they are ignored.",
+                  file=sys.stderr)
+        except Exception:  # noqa: BLE001 a notice never breaks a command
+            pass
+
+
+def without_legacy(config):
+    """A copy of the config without the keys earlier versions used."""
+    clean = {key: value for key, value in config.items()
+             if key not in LEGACY_TOP_KEYS}
+    clean["accounts"] = [
+        {key: value for key, value in account.items()
+         if key not in LEGACY_ACCOUNT_KEYS} if isinstance(account, dict)
+        else account
+        for account in config.get("accounts") or []]
+    return clean
+
+
 def load():
     path = paths.config_path()
     if not os.path.exists(path):
-        raise RegistryError(f"no config at {path}; run `headroom setup` first")
+        raise RegistryError(f"no config at {path}; run `headroom connect` "
+                            "or `headroom setup` first")
     config = paths.load_json(path)
     if config is None:
         raise RegistryError(
             f"config at {path} exists but is unreadable or not valid JSON; "
             f"fix or delete it, then run `headroom setup`")
-    return validate(config)
+    validate(config)
+    _say_legacy_once(config)
+    return config
+
+
+def is_configured():
+    """True when a config with at least one account loads."""
+    try:
+        load()
+        return True
+    except RegistryError:
+        return False
 
 
 def accounts(config=None):
     config = load() if config is None else config
     result = []
     for account in config["accounts"]:
-        row = dict(account)
+        row = {key: value for key, value in account.items()
+               if key not in LEGACY_ACCOUNT_KEYS}
         row["home"] = expand(row["home"])
         result.append(row)
     return result
 
 
 def token_extra_roots(config=None, include_status=False):
-    """Project usable configured token roots as virtual account-shaped rows.
+    """Usable extra token roots, shaped like accounts.
 
-    A path can disappear after config validation, so unusable paths are skipped
-    and reported as partial instead of making the whole registry unloadable.
+    A path can disappear after validation, so an unusable path is skipped
+    and reported as partial instead of making the whole config unloadable.
     """
     config = load() if config is None else config
     result = []
@@ -320,7 +258,7 @@ def token_extra_roots(config=None, include_status=False):
 
 
 def token_accounts(config=None, include_status=False):
-    """Registry slots plus virtual extra roots for token scanning and feeds."""
+    """Accounts plus extra roots, for token scanning and feeds."""
     config = load() if config is None else config
     extra, partial = token_extra_roots(config, include_status=True)
     result = accounts(config) + extra
@@ -328,7 +266,7 @@ def token_accounts(config=None, include_status=False):
 
 
 def new_slot_id(config):
-    """Return a generation ID not already present in this registry view."""
+    """An ID not already present in this config."""
     existing = {account.get("id") for account in config.get("accounts", [])}
     while True:
         candidate = uuid.uuid4().hex
@@ -340,7 +278,7 @@ def dashboard_settings(config=None):
     config = load() if config is None else config
     settings = dict(DEFAULT_DASHBOARD)
     settings.update(config.get("dashboard") or {})
-    # coerce a wrong-typed port so it can never reach the socket bind as a str
+    # a wrong typed port must never reach the socket bind as a string
     try:
         port = int(settings.get("port", 8377))
         settings["port"] = port if 1 <= port <= 65535 else 8377
@@ -350,7 +288,7 @@ def dashboard_settings(config=None):
 
 
 def token_stats_enabled(config=None):
-    """True only for the explicit local-token telemetry opt-in."""
+    """True only for the explicit local token statistics opt in."""
     if os.environ.get("HEADROOM_TOKEN_STATS") == "1":
         return True
     try:
@@ -361,240 +299,8 @@ def token_stats_enabled(config=None):
     return isinstance(dashboard, dict) and dashboard.get("token_stats") is True
 
 
-def ordered_for(fam, config=None):
-    """Accounts eligible for a model family, in registry (preference) order."""
-    provider = family_provider(fam)
-    return [account for account in accounts(config) if account["provider"] == provider]
-
-
-def reserve_percent(config=None):
-    """Minimum % of headroom an account must have LEFT to be routable.
-
-    0 (default) = use every account down to its limit. Set e.g. 10 to skip any
-    account with under 10% left so a session starts fresh instead of hitting a
-    wall mid-task. Read from config['routing']['reserve_percent'], clamped to
-    [0, 99]. Never raises — an unreadable/absent config yields 0.0 so routing
-    degrades to the default behaviour."""
-    try:
-        config = load() if config is None else config
-    except RegistryError:
-        return 0.0
-    routing = (config or {}).get("routing")
-    if not isinstance(routing, dict):
-        return 0.0
-    try:
-        value = float(routing.get("reserve_percent", 0))
-    except (TypeError, ValueError):
-        return 0.0
-    return value if 0 <= value <= 99 else 0.0
-
-
-def auto_handoff(config=None):
-    """Whether the supervisor may hand a capped session off automatically.
-
-    ON by default — uninterrupted continuation is the product.  Only an
-    explicit ``routing.auto_handoff: false`` turns it off; every guard in the
-    supervisor itself stays fail-closed, so ambiguity degrades to a plain
-    launch rather than any destructive action.  A wrong-typed value (e.g. the
-    string ``"false"``) keeps the default rather than guessing intent.
-    """
-    try:
-        config = load() if config is None else config
-    except RegistryError:
-        return True
-    routing = (config or {}).get("routing")
-    if isinstance(routing, dict) and routing.get("auto_handoff") is False:
-        return False
-    return True
-
-
-PREEMPTIVE_SCOPED_PERCENT = 93.0
-PREEMPTIVE_OVERALL_PERCENT = 95.0
-
-
-def preemptive_handoff(config=None):
-    """Whether the supervisor may rotate BEFORE a seat hits the wall.
-
-    ON by default — the product promise is that the operator never has to
-    watch a percentage.  ``HEADROOM_PREEMPTIVE=0`` is the operator kill
-    switch (no config edit needed) and an explicit
-    ``routing.preemptive_handoff: false`` turns it off permanently.  Like
-    :func:`auto_handoff`, a wrong-typed value keeps the default rather than
-    guessing intent, and every guard downstream stays fail-closed: a
-    preemptive refusal only defers, it never disarms the cap-reactive path.
-    """
-    if os.environ.get("HEADROOM_PREEMPTIVE", "").strip() == "0":
-        return False
-    try:
-        config = load() if config is None else config
-    except RegistryError:
-        return True
-    routing = (config or {}).get("routing")
-    if isinstance(routing, dict) and routing.get("preemptive_handoff") is False:
-        return False
-    return True
-
-
-def _threshold(routing, key, default):
-    try:
-        value = float(routing.get(key, default))
-    except (TypeError, ValueError):
-        return default
-    # a threshold outside (0, 100] can never describe a usable crossing —
-    # keep the default rather than arming (or disarming) on nonsense
-    return value if 0 < value <= 100 else default
-
-
-def preemptive_thresholds(config=None):
-    """``(scoped %, overall 7d %)`` at which a seat is rotated off early.
-
-    Defaults 93 / 95: the model-family-scoped weekly window (e.g. fable) is
-    the one that strands an interactive session first, so it trips earlier
-    than the all-model 7d window.  Read from
-    ``config['routing']['preemptive_scoped_percent']`` and
-    ``...['preemptive_overall_percent']``.  Never raises — an unreadable or
-    absent config yields the defaults."""
-    try:
-        config = load() if config is None else config
-    except RegistryError:
-        return PREEMPTIVE_SCOPED_PERCENT, PREEMPTIVE_OVERALL_PERCENT
-    routing = (config or {}).get("routing")
-    if not isinstance(routing, dict):
-        return PREEMPTIVE_SCOPED_PERCENT, PREEMPTIVE_OVERALL_PERCENT
-    return (_threshold(routing, "preemptive_scoped_percent",
-                       PREEMPTIVE_SCOPED_PERCENT),
-            _threshold(routing, "preemptive_overall_percent",
-                       PREEMPTIVE_OVERALL_PERCENT))
-
-
-# The family a --model-less `headroom claude` actually spends is a property of
-# the INSTALL (the CLI picks it from its own settings), not something routing
-# may infer. Declared or nothing happens: the default is the EMPTY STRING, so
-# an install that has not declared one behaves exactly as it did before.
-GENERIC_SPEND_FAMILY = ""
-
-
-def generic_spend_family(config=None):
-    """The scoped Claude family a generic `claude` launch spends, or "".
-
-    Read from ``config['routing']['generic_spend_family']``. Never raises — an
-    unreadable, absent or invalid config yields "" and routing is unchanged."""
-    try:
-        config = load() if config is None else config
-    except RegistryError:
-        return GENERIC_SPEND_FAMILY
-    routing = (config or {}).get("routing")
-    if not isinstance(routing, dict):
-        return GENERIC_SPEND_FAMILY
-    value = routing.get("generic_spend_family", GENERIC_SPEND_FAMILY)
-    if not isinstance(value, str) or isinstance(value, bool):
-        return GENERIC_SPEND_FAMILY
-    value = value.strip()
-    # Validation is local to registry and needs no import of route: accept only
-    # a scoped Claude family, spelled exactly.
-    try:
-        if value and family(value) == value \
-                and family_provider(value) == "claude" and value != "claude":
-            return value
-    except RegistryError:
-        return GENERIC_SPEND_FAMILY
-    return GENERIC_SPEND_FAMILY
-
-
-# The 5-hour window is a DIFFERENT kind of wall from the weekly ones, so it
-# gets its own, higher threshold rather than a share of theirs.  A weekly
-# window that fills is gone for days — leaving early is nearly free.  A 5h
-# window heals by itself within hours, so rotating off one costs a restart to
-# buy back a few minutes unless the seat really is about to refuse.  97% is
-# late enough that the wall is imminent and early enough to leave through the
-# front door instead of mid-turn.
-PREEMPTIVE_SESSION_PERCENT = 97.0
-
-
-def preemptive_session(config=None):
-    """Whether a 5-hour window may trigger an early rotation at all.
-
-    ON by default: continuous autonomous work hits the 5h wall mid-task, and
-    "the 5h heals on its own" is only true for a session that can afford to
-    sit and wait.  ``HEADROOM_PREEMPTIVE_SESSION=0`` is the one-run kill
-    switch for JUST this trigger (``HEADROOM_PREEMPTIVE=0`` still disables
-    every preemptive rotation), and ``routing.preemptive_session_handoff:
-    false`` turns it off permanently.  Turning it off never turns off the 5h
-    TARGET rule: an exhausted seat is never a destination either way."""
-    if os.environ.get("HEADROOM_PREEMPTIVE_SESSION", "").strip() == "0":
-        return False
-    try:
-        config = load() if config is None else config
-    except RegistryError:
-        return True
-    routing = (config or {}).get("routing")
-    if isinstance(routing, dict) \
-            and routing.get("preemptive_session_handoff") is False:
-        return False
-    return True
-
-
-def preemptive_session_threshold(config=None):
-    """The 5h % at which a session is moved off a seat, default 97.
-
-    Read from ``config['routing']['preemptive_session_percent']``.  Never
-    raises, and nonsense keeps the default — same contract as
-    :func:`preemptive_thresholds`."""
-    try:
-        config = load() if config is None else config
-    except RegistryError:
-        return PREEMPTIVE_SESSION_PERCENT
-    routing = (config or {}).get("routing")
-    if not isinstance(routing, dict):
-        return PREEMPTIVE_SESSION_PERCENT
-    return _threshold(routing, "preemptive_session_percent",
-                      PREEMPTIVE_SESSION_PERCENT)
-
-
-CONTEXT_BACKSTOP_PERCENT = 10.0
-
-
-def context_backstop(config=None):
-    """Whether the supervisor may force a lossless rotation on a session that
-    is nearly out of CONTEXT (not usage).
-
-    ON by default, and independent of :func:`preemptive_handoff` — the two
-    answer different questions (is this seat spent? is this conversation
-    full?).  ``HEADROOM_CONTEXT_BACKSTOP=0`` is the operator kill switch and
-    ``routing.context_backstop: false`` turns it off permanently.  Every guard
-    downstream stays fail-closed and a refusal only defers."""
-    if os.environ.get("HEADROOM_CONTEXT_BACKSTOP", "").strip() == "0":
-        return False
-    try:
-        config = load() if config is None else config
-    except RegistryError:
-        return True
-    routing = (config or {}).get("routing")
-    if isinstance(routing, dict) and routing.get("context_backstop") is False:
-        return False
-    return True
-
-
-def context_backstop_percent(config=None):
-    """Remaining-context percent at which the backstop fires (default 10).
-
-    Deliberately far below the cooperative handoff threshold: a session is
-    expected to notice its own context and write a baton long before this, and
-    a backstop that fired first would replace a considered handoff with a
-    mechanical one.  Read from ``config['routing']['context_backstop_percent']``
-    and never raises."""
-    try:
-        config = load() if config is None else config
-    except RegistryError:
-        return CONTEXT_BACKSTOP_PERCENT
-    routing = (config or {}).get("routing")
-    if not isinstance(routing, dict):
-        return CONTEXT_BACKSTOP_PERCENT
-    return _threshold(routing, "context_backstop_percent",
-                      CONTEXT_BACKSTOP_PERCENT)
-
-
 def save(config):
+    config = without_legacy(config)
     validate(config)
     paths.write_json_atomic(paths.config_path(), config, mode=0o600)
 
@@ -613,9 +319,9 @@ def config_lock():
 
 
 def mutate(fn):
-    """Locked reload-mutate-validate-save. Raises RegistryError if the config
-    doesn't exist or is corrupt (never creates/overwrites here). Use for every
-    non-interactive config write so concurrent writers can't lose each other."""
+    """Locked reload, change, validate and save. Raises RegistryError if the
+    config does not exist or is corrupt (it never creates one), so writers
+    running at the same time cannot lose each other's changes."""
     with config_lock():
         config = load()
         fn(config)
@@ -624,7 +330,7 @@ def mutate(fn):
 
 
 def remove_account(name):
-    """Atomically remove one non-final slot and return its former entry."""
+    """Remove one account (never the last) and return its former entry."""
     removed = []
 
     def _remove(config):
@@ -632,9 +338,9 @@ def remove_account(name):
         match = next((account for account in accounts
                       if account.get("name") == name), None)
         if match is None:
-            raise RegistryError(f"no connected account named {name!r}")
+            raise RegistryError(f"no account named {name!r}")
         if len(accounts) == 1:
-            raise RegistryError("refusing to remove the final connected account")
+            raise RegistryError("refusing to remove the only listed account")
         config["accounts"] = [account for account in accounts
                               if account.get("name") != name]
         removed.append(dict(match))
@@ -643,18 +349,14 @@ def remove_account(name):
     return removed[0]
 
 
-def apply_pins(pins):
-    """Merge pins and backfill slot IDs against the latest locked registry."""
-    pins = {name: value for name, value in (pins or {}).items() if value}
+def backfill_ids():
+    """Give every account an ID, against the latest locked config."""
     with config_lock():
         config = load()
         changed = False
         for entry in config["accounts"]:
             if not entry.get("id"):
                 entry["id"] = new_slot_id(config)
-                changed = True
-            if entry["name"] in pins and not entry.get("pinned_usage_org"):
-                entry["pinned_usage_org"] = pins[entry["name"]]
                 changed = True
         if changed:
             save(config)

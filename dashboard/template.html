@@ -19,7 +19,7 @@
 }
 
 /* ============================================================== themes */
-/* MIDNIGHT — dark control room */
+/* MIDNIGHT, dark control room */
 [data-theme="midnight"] {
   --bg: #0b0e14; --bg-grid: rgba(255,255,255,.025);
   --panel: #11151f; --panel-2: #0e1219;
@@ -33,7 +33,7 @@
   --panel-shadow: 0 1px 0 rgba(255,255,255,.03) inset;
   --radius: 6px;
 }
-/* MINIMAL — white space and hairlines */
+/* MINIMAL, white space and hairlines */
 [data-theme="minimal"] {
   --bg: #ffffff; --bg-grid: transparent;
   --panel: #ffffff; --panel-2: #fafafa;
@@ -47,7 +47,7 @@
   --cell-gap: 2px;
   --radius: 0px;
 }
-/* CHROME — brushed metal instrument panel */
+/* CHROME, brushed metal instrument panel */
 [data-theme="chrome"] {
   --bg: #c9cdd3;
   --bg-grid: transparent;
@@ -64,7 +64,7 @@
   --radius: 8px;
   --cell-radius: 2px;
 }
-/* PAPER — warm parchment ledger */
+/* PAPER, warm parchment ledger */
 [data-theme="paper"] {
   --bg: #f5efe6; --bg-grid: rgba(21,18,16,.035);
   --panel: #fbf6eb; --panel-2: #f3ecdd;
@@ -76,7 +76,7 @@
   --cell-bg: #e6d2ba;
   --radius: 0px;
 }
-/* TERMINAL — green phosphor CRT */
+/* TERMINAL, green phosphor CRT */
 [data-theme="terminal"] {
   --bg: #050805; --bg-grid: rgba(51,255,102,.04);
   --panel: #070b07; --panel-2: #060906;
@@ -235,7 +235,7 @@ button.refresh:disabled { opacity: .55; cursor: wait; }
                    border: 1px solid var(--green); border-radius: 50%; }
 .state-note { margin: 6px 0 0; color: var(--ink-3); font: 400 9px/1.45 var(--mono); }
 .state-live { color: var(--green); }
-.state-idle { color: var(--ink-3); }        /* calm — idle is expected, not an error */
+.state-idle { color: var(--ink-3); }        /* calm, idle is expected, not an error */
 .state-limited { color: var(--orange); }
 .state-held { color: var(--ink-3); }
 .account.is-idle, .account.is-held { opacity: .82; }
@@ -830,45 +830,44 @@ body.is-widget .shell { display: none; }
     </div>
   </header>
 
-  <section class="summary" aria-label="Fleet summary">
+  <section class="summary" aria-label="Summary of all accounts">
     <div class="summary-item">
-      <div class="summary-head"><span class="summary-label">Verified</span>
-        <strong class="summary-value" id="verified">–</strong></div>
+      <div class="summary-head"><span class="summary-label">Current</span>
+        <strong class="summary-value" id="verified">-</strong></div>
       <div class="viz"><div class="seg-row" id="verified-viz" role="img"
-        aria-label="Verified accounts"></div></div>
-      <p class="summary-note">provider state known</p></div>
+        aria-label="Accounts with a current reading"></div></div>
+      <p class="summary-note">accounts with a current reading</p></div>
     <div class="summary-item">
       <div class="summary-head"><span class="summary-label">Average left</span>
-        <strong class="summary-value" id="average">–</strong></div>
+        <strong class="summary-value" id="average">-</strong></div>
       <div class="viz"><div class="gauge" id="average-viz" role="img"
         aria-label="Average remaining capacity"><span class="gauge-fill"></span>
         <span class="gauge-ticks" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></span></div></div>
       <p class="summary-note">all current windows</p></div>
     <div class="summary-item">
       <div class="summary-head"><span class="summary-label">Lowest tank</span>
-        <strong class="summary-value" id="lowest">–</strong></div>
+        <strong class="summary-value" id="lowest">-</strong></div>
       <div class="viz" id="lowest-viz"></div>
       <p class="summary-note" id="lowest-account">waiting for data</p></div>
     <div class="summary-item is-widget-keep">
-      <div class="summary-head"><span class="summary-label">Fleet · session left</span>
-        <strong class="summary-value" id="account-count">–</strong></div>
+      <div class="summary-head"><span class="summary-label">All accounts · session left</span>
+        <strong class="summary-value" id="account-count">-</strong></div>
       <div class="viz"><div class="fleet-bars" id="fleet-viz" role="img"
         aria-label="Session headroom per account"></div></div>
-      <p class="summary-note" id="account-note">–</p></div>
+      <p class="summary-note" id="account-note">-</p></div>
   </section>
 
   <div class="statusline" id="status" aria-live="polite">Loading usage readings…</div>
   <div id="providers" aria-live="polite"></div>
 
   <footer class="legend" aria-label="Capacity colours">
-    <span class="legend-item tone-green"><span class="swatch"></span>51–100% left</span>
-    <span class="legend-item tone-yellow"><span class="swatch"></span>31–50% left</span>
-    <span class="legend-item tone-orange"><span class="swatch"></span>11–30% left</span>
-    <span class="legend-item tone-red"><span class="swatch"></span>0–10% left</span>
+    <span class="legend-item tone-green"><span class="swatch"></span>60-100% left</span>
+    <span class="legend-item tone-yellow"><span class="swatch"></span>25-59% left</span>
+    <span class="legend-item tone-red"><span class="swatch"></span>0-24% left</span>
     <span class="legend-item tone-unknown"><span class="swatch"></span>unknown</span>
   </footer>
-  <p class="credit">tracked by <a href="https://github.com/domanski-ai/headroom">headroom</a> —
-    usage read straight from your providers, no tokens spent</p>
+  <p class="credit">tracked by <a href="https://github.com/pauldomanski/headroom">headroom</a>,
+    read from Claude Code and Codex on this machine; nothing is sent anywhere</p>
 </div>
 
 <section class="tab-view" id="stats-tab" hidden>
@@ -895,16 +894,16 @@ body.is-widget .shell { display: none; }
   <div class="token-stats" id="token-stats" hidden>
     <p class="token-partial" id="token-partial" hidden>Partial data</p>
     <p class="token-partial" id="token-stale" hidden>telemetry stale</p>
-    <section class="token-hero" aria-label="Fleet token summary">
+    <section class="token-hero" aria-label="Token summary">
       <div class="hero-main">
-        <div class="hero-figure" id="token-lifetime">–</div>
+        <div class="hero-figure" id="token-lifetime">-</div>
         <div class="hero-figure-label">tokens processed · all time</div>
         <div class="hero-badges">
-          <span class="hero-badge"><svg viewBox="0 0 12 12" aria-hidden="true"><path fill="currentColor" d="M6.4.6C7 2.5 9.8 3.9 9.8 7a3.8 3.8 0 0 1-7.6 0c0-1.5.7-2.4 1.4-3.3 0 1 .3 1.7 1 2.2C4.7 4 5 2 6.4.6z"/></svg><b id="token-current-streak">–</b>&nbsp;streak</span>
-          <span class="hero-badge">best&nbsp;<b id="token-longest-streak">–</b></span>
-          <span class="hero-badge"><svg viewBox="0 0 12 12" aria-hidden="true"><path fill="currentColor" d="M6.8.8 2.4 7h2.8l-.9 4.2L8.9 5H6.1z"/></svg><b id="hero-sessions">–</b>&nbsp;sessions</span>
-          <span class="hero-badge">peak&nbsp;<b id="token-peak">–</b>&nbsp;<small id="token-peak-date">–</small></span>
-          <span class="hero-badge">longest session&nbsp;<b id="token-longest-session">–</b>&nbsp;<small id="token-longest-session-note">–</small></span>
+          <span class="hero-badge"><svg viewBox="0 0 12 12" aria-hidden="true"><path fill="currentColor" d="M6.4.6C7 2.5 9.8 3.9 9.8 7a3.8 3.8 0 0 1-7.6 0c0-1.5.7-2.4 1.4-3.3 0 1 .3 1.7 1 2.2C4.7 4 5 2 6.4.6z"/></svg><b id="token-current-streak">-</b>&nbsp;streak</span>
+          <span class="hero-badge">best&nbsp;<b id="token-longest-streak">-</b></span>
+          <span class="hero-badge"><svg viewBox="0 0 12 12" aria-hidden="true"><path fill="currentColor" d="M6.8.8 2.4 7h2.8l-.9 4.2L8.9 5H6.1z"/></svg><b id="hero-sessions">-</b>&nbsp;sessions</span>
+          <span class="hero-badge">peak&nbsp;<b id="token-peak">-</b>&nbsp;<small id="token-peak-date">-</small></span>
+          <span class="hero-badge">longest session&nbsp;<b id="token-longest-session">-</b>&nbsp;<small id="token-longest-session-note">-</small></span>
         </div>
       </div>
       <div class="hero-podium">
@@ -913,8 +912,8 @@ body.is-widget .shell { display: none; }
       </div>
       <footer class="hero-foot">
         <span class="hero-brand"><svg viewBox="0 0 16 16" aria-hidden="true"><rect class="wm-a" x="1" y="9" width="3.4" height="6" rx="1.1"/><rect class="wm-b" x="6.3" y="5" width="3.4" height="10" rx="1.1"/><rect class="wm-c" x="11.6" y="1" width="3.4" height="14" rx="1.1"/></svg>headroom</span>
-        <span class="hero-date" id="hero-date">–</span>
-        <span class="hero-url">domanski.ai/usage</span>
+        <span class="hero-date" id="hero-date">-</span>
+        <span class="hero-url">github.com/pauldomanski/headroom</span>
       </footer>
     </section>
     <section class="stats-panel panel" aria-labelledby="token-activity-title">
@@ -1003,25 +1002,13 @@ const DATA_URL = "usage.json";
 const CACHE_KEY = "headroom-cache-" + ((CONFIG && CONFIG.redact) ? "r" : "f");
 const SNAPSHOT_MAX_AGE = CONFIG&&Number.isFinite(CONFIG.snapshot_max_age)?CONFIG.snapshot_max_age:900;
 const OBSERVATION_MAX_AGE = CONFIG&&Number.isFinite(CONFIG.observation_max_age)?CONFIG.observation_max_age:1800;
-/* A model-scoped weekly pool (scoped:Fable) has no per-turn source: the only
-   producer is the ai-accounts cron collector, which refreshes an account about
-   once every 50 minutes because the usage API rate-limits per source IP. Judged
-   against the 30-minute bar the session windows clear from the statusline tee,
-   the Fable gauge was dark for most of every hour, which is what Paul reported
-   on 2026-08-18. Its ceiling is his own 60-minute accuracy law plus the serve
-   cache (3600 + 300). Mirrors widget.SCOPED_OBSERVATION_MAX_AGE; dashboard.build
-   injects the server's value so the page and the feed can never quote
-   different bars.
-   THE SAME CEILING FOR EVERY WINDOW ON A CLAUDE ROW (2026-08-18, 07:5xZ). The
-   per-turn source exists only while an agent is live on the seat; an idle seat
-   (mzansiedge that morning: 5h and 7d grey, scoped:Fable green) has exactly one
-   producer, the collector, and its captured_at is the collector's. So a Claude
-   row's captured_at, 5h and 7d are judged against this ceiling too, whatever
-   wrote them (a tee time is a real observation time; the 60-minute law is the
-   bar for the seat's reading whoever wrote it). This page must say what
-   /widget.json says: widget._observation_max_age is the server copy of
-   observationMaxAge below. Codex rows are not on the collector's cadence and
-   keep OBSERVATION_MAX_AGE. */
+/* The bar for a model scoped weekly pool and for every window on a Claude
+   row: a Claude reading arrives only while Claude Code is in use, and scoped
+   pools change slowly, so both get one hour plus the serve cache
+   (3600 + 300) before they show as stale. Mirrors
+   widget.SCOPED_OBSERVATION_MAX_AGE; dashboard.build injects the server's
+   value so the page and the feed never quote different bars. Codex rows keep
+   OBSERVATION_MAX_AGE. */
 const SCOPED_OBSERVATION_MAX_AGE = CONFIG&&Number.isFinite(CONFIG.scoped_observation_max_age)?CONFIG.scoped_observation_max_age:3900;
 const TOKEN_SCAN_INTERVAL = CONFIG&&Number.isFinite(CONFIG.token_scan_interval)?Math.max(0,CONFIG.token_scan_interval):900;
 const TOKEN_MAX_DAYS=400,TOKEN_AGE_LIMITS=tokenTelemetryThresholds(TOKEN_SCAN_INTERVAL),
@@ -1032,11 +1019,9 @@ let tokenStats = null,tokenTelemetryStale=false,tokenStatsEnabled=false;
 /* ------------------------------------------------------------- helpers */
 function esc(v){return String(v==null?"":v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
 function clamp(v,lo,hi){return Math.min(hi,Math.max(lo,v));}
-/* Paul, 2026-08-21: "Use the pages and match the widget to the pages." The
-   page's three bucket ladder replaces the old red at 10, orange at 30,
-   yellow at 50 ramp: no reading colours orange any more, and a null or non
-   numeric reading stays unknown, never red. Keep in step with hrTone below,
-   widget._dashboard_tone and both ubersicht widgets. */
+/* One three step ladder: 60 and up green, 25 to 59 yellow, under 25 red; a
+   null or non numeric reading stays unknown, never red. Keep in step with
+   hrTone below, widget._dashboard_tone and both ubersicht widgets. */
 function tone(left){if(left==null||!Number.isFinite(left))return"unknown";if(left>=60)return"green";if(left>=25)return"yellow";return"red";}
 function age(epoch){if(!Number.isFinite(epoch))return"time unknown";const s=Math.max(0,Math.floor(Date.now()/1e3-epoch));if(s<60)return s+"s ago";if(s<3600)return Math.floor(s/60)+"m ago";if(s<86400)return Math.floor(s/3600)+"h "+Math.floor(s%3600/60)+"m ago";return Math.floor(s/86400)+"d ago";}
 function untilReset(epoch){if(!Number.isFinite(epoch))return"reset not reported";const s=epoch-Math.floor(Date.now()/1e3);if(s<=0)return"reset due";if(s<86400){const h=Math.floor(s/3600),m=Math.floor(s%3600/60);return"resets in "+(h?h+"h ":"")+m+"m";}return"resets "+new Intl.DateTimeFormat(undefined,{weekday:"short",hour:"2-digit",minute:"2-digit"}).format(new Date(1e3*epoch));}
@@ -1047,8 +1032,8 @@ const SCOPED_PREFIX="scoped:"; /* declared here, inside the helpers block the
    JS test harness extracts, so the harness never has to stub it */
 function isScoped(key){return typeof key==="string"&&key.indexOf(SCOPED_PREFIX)===0;}
 /* the ONE place the age bar is chosen, mirror of widget._observation_max_age:
-   a scoped pool or any window on a Claude row takes the collector ceiling,
-   every other row keeps OBSERVATION_MAX_AGE */
+   a scoped pool or any window on a Claude row takes
+   SCOPED_OBSERVATION_MAX_AGE, every other row keeps OBSERVATION_MAX_AGE */
 function observationMaxAge(a,key){
   if(isScoped(key)||(a&&a.provider==="claude"))return SCOPED_OBSERVATION_MAX_AGE;
   return OBSERVATION_MAX_AGE;
@@ -1069,22 +1054,18 @@ function displayState(a){
   if(d.state==="stale")return"stale";
   const captured=epochState(a&&a.captured_at,observationMaxAge(a,null));
   if(captured!=="current")return captured;
-  /* 5h is optional only for a live codex seat (OpenAI lifted it): skip an
-     absent 5h so it can't force "held". 7d is always counted (mandatory), and
-     a non-codex seat always counts 5h too, so a missing 5h there still holds
-     (fail-closed). */
+  /* 5h is optional only for a codex row, which may report the weekly window
+     alone: skip an absent codex 5h so it cannot force "held". 7d is always
+     counted, and a Claude row always counts 5h, so a missing 5h there holds. */
   const win=(d&&d.windows)||{};
   const states=["5h","7d"].filter(k=>k==="7d"||a.provider!=="codex"||win[k]!==undefined).map(k=>intrinsicWindowState(a,k));
   if(states.includes("held"))return"held";
   if(states.includes("stale"))return"stale";
   return states.includes("limited")?"limited":"current";
 }
-/* A scoped weekly pool does not inherit the account row's demotion. The row is
-   demoted because its 5h/7d evidence aged past its own bar or the collector
-   marked it stale at ingest; the weekly pool is on its own clock, and greying a
-   good weekly number because a session window went quiet is the 2026-08-18
-   dead gauge. The
-   pool still has to earn "current" on its own evidence through
+/* A scoped weekly pool does not inherit the account row's demotion: an old
+   5h figure says nothing about a weekly pool. The pool still has to earn
+   "current" on its own evidence through
    intrinsicWindowState, which reads the SERVER's projected state first, so this
    can only ever agree with widget.json, never invent a number it did not send. */
 function windowState(a,key){
@@ -1104,17 +1085,10 @@ function windowView(a,key){
   const left=currentWin&&Number.isFinite(w.left_percent)?w.left_percent:(limited&&w&&Number.isFinite(w.last_observed_left_percent)?w.last_observed_left_percent:null);
   const projTone=currentWin&&["green","yellow","orange","red"].includes(w.tone)?w.tone:null;
   const safeTone=projTone||(left!=null?tone(left):"unknown");
-  /* THE LAST VERIFIED NUMBER, kept alongside the live one.
-     Paul, 2026-08-16: "it is so important that the readings are always accurate
-     AND AVAILABLE". Before this, any window the projection had demoted returned
-     left=null and the card printed "n/a", discarding a number that was sitting
-     right there in last_observed_left_percent. A seat 31 minutes past the
-     freshness window therefore looked identical to a seat nobody has been able
-     to read for a day, and both looked identical to a seat that never had a
-     reading at all. Three very different situations, one blank.
-     This never promotes anything: `left` is still null, so the tone stays
-     "unknown" and the meter stays grey. It only stops us throwing the evidence
-     away, and `seenAt` travels with it so the caller can print its age. */
+  /* The last observed number, kept beside the live one: an old reading is
+     shown greyed with its age instead of a blank. This never promotes
+     anything: `left` stays null, so the tone stays "unknown" and the meter
+     grey, and `seenAt` travels with it so the caller can print its age. */
   const lastLeft=(left==null&&w&&Number.isFinite(w.last_observed_left_percent))
     ?w.last_observed_left_percent:null;
   const seenAt=w&&Number.isFinite(w.observed_at)?w.observed_at:null;
@@ -1148,64 +1122,51 @@ function windowMarkup(account,key){
   const w=(account.windows||{})[key]||null;
   const view=windowView(account,key),left=view.left;
   const unknown=left==null;
-  /* A standard window absent from a live CODEX account is a lifted limit
-     (OpenAI removed Codex's 5h), not a failed read: render it neutrally, never
-     as a fake 0% or an n/a error. Gate on codex + not-held (not isCurrent) so a
-     LIMITED codex seat — 7d capped, 5h lifted — still reads "no 5h limit", and
-     a non-codex absent window still fails closed to "n/a". */
+  /* A standard window a live codex account did not report is not a failed
+     read: render it neutrally, never as a fake 0% or an n/a error. A
+     non-codex absent window still reads "n/a". */
   const absentLimit=!w&&!key.startsWith("scoped:")&&account.provider==="codex"&&displayState(account)!=="held";
-  /* A demoted window still SHOWS its last verified number, greyed, with the
+  /* A window whose reset time has passed since the reading is unknown. */
+  const resetPassed=!!w&&(w.reset_passed===true||(Number.isFinite(w.resets_at)&&w.resets_at<=Date.now()/1e3));
+  /* A demoted window still SHOWS its last observed number, greyed, with the
      age underneath. Never a bare stale number (the age is always next to it)
      and never a blank where a known number exists. */
-  const carried=unknown&&!absentLimit&&view.lastLeft!=null;
-  const value=unknown?(absentLimit?"—":(carried?Math.round(view.lastLeft)+"% left":"n/a")):Math.round(left)+"% left";
+  const carried=unknown&&!absentLimit&&!resetPassed&&view.lastLeft!=null;
+  const value=unknown?(absentLimit?"—":(resetPassed?"unknown":(carried?Math.round(view.lastLeft)+"% left":"n/a"))):Math.round(left)+"% left";
   const note=unknown
     ?(absentLimit?"no "+key+" limit"
-      :(carried?"last verified "+age(view.seenAt)
+      :resetPassed?"reset since the last reading"
+      :(carried?"last seen "+age(view.seenAt)
         :(w?"reading unavailable":(key.startsWith("scoped:")?"no scoped cap":"no reading yet"))))
     :untilReset(w.resets_at);
   return '<div class="win"><span class="win-name">'+esc(windowLabel(key))+
     '</span><span class="win-value tone-'+view.tone+'">'+esc(value)+"</span>"+
     meterMarkup(carried?view.lastLeft:left,view.tone)+'<p class="win-note">'+esc(note)+"</p></div>";
 }
-// Calm, specific state per account. Codex reads its CLI's own telemetry, so
-// idle/limited are EXPECTED states — label them clearly, never as "broken".
+// Calm, specific state per account: an account with no reading yet is an
+// expected state, labelled plainly, never as "broken".
 function accountState(account){
-  /* UNPAID (Paul, 2026-08-17): "no reading is CORRECT until Paul pays".
-     Checked FIRST and drawn in the calm idle tone, never the alarm tone: an
-     unpaid seat is a standing fact about a bill, not a broken account, and
-     nothing here may nag about signing in. */
-  if(account&&(account.unpaid===true||account.error_code==="unpaid"))
-    return{cls:"idle",label:"Unpaid",note:"not paid yet, so no reading is expected"};
   const state=displayState(account);
   if(state==="current"){
     return{cls:"live",label:"Live",note:"observed "+age(account.captured_at)};
   }
   if(state==="limited")return{cls:"limited",label:"At limit",note:"window full · observed "+age(account.captured_at)};
-  /* Date the card from the reading it is actually displaying. A carried row
-     has no captured_at of its own (the collector never read it this cycle), so
-     age(undefined) printed "time unknown" on the very row whose whole job is to
-     say how old it is. Fall back to the newest observed_at among its windows. */
-  if(state==="stale")return{cls:"held",label:"Stale",note:"last verified "+age(lastSeenAt(account))};
+  /* Date the card from the reading it is displaying: the newest observed_at
+     among its windows, else the row's captured_at. */
+  if(state==="stale"){
+    const why=account.provider==="codex"&&account.note?" · "+account.note:"";
+    return{cls:"held",label:"Old reading",note:"last seen "+age(lastSeenAt(account))+why};
+  }
   const code=account.error_code||"";
-  const isCodex=account.provider==="codex";
-  if(code==="codex_usage_limit"||/usage limit/i.test(account.note||""))
-    return{cls:"held",label:"Held",note:account.retry_at?("resets "+untilReset(account.retry_at)):"usage limit reported"};
-  if(code==="codex_reauth_required")
-    return{cls:"held",label:"Sign-in expired",note:"run `codex login` on this account"};
-  if(isCodex&&account.stale)
-    return{cls:"idle",label:"Idle",note:"last seen "+age(account.captured_at)+" · run Codex to refresh"};
-  if(isCodex&&/no .*telemetry|no rate_limits/i.test(account.note||""))
-    return{cls:"idle",label:"Waiting",note:"run Codex once to start tracking"};
-  return{cls:"held",label:"Held",note:account.note||account.error_code||"no verified reading"};
+  if(code==="no_reading_yet")
+    return{cls:"idle",label:"No reading yet",note:account.note||"no reading yet"};
+  if(code==="codex_signed_out")
+    return{cls:"held",label:"Signed out",note:account.note||"run `codex login` for this account"};
+  return{cls:"held",label:"No reading",note:account.note||account.error_code||"no reading"};
 }
 function lastSeenAt(a){
-  /* The age of the READING ON SCREEN, not of the row that delivered it.
-     captured_at is when the collector last wrote this row, which for a carried
-     row is a different (newer) instant than the measurement it is showing: the
-     gmail card printed "last verified 26m ago" over two windows both stamped
-     1h 34m. The windows carry the observation instant, so they are the honest
-     source; captured_at is the fallback for a row with no windows at all. */
+  /* The age of the reading on screen: the windows carry the observation
+     time; captured_at is the fallback for a row with no windows at all. */
   const d=projected(a),w=(d&&d.windows)||{};
   let best=null;
   Object.keys(w).forEach(k=>{const o=w[k]&&w[k].observed_at;
@@ -1218,10 +1179,6 @@ function accountMarkup(account,columns){
   const dot=s.cls==="live"?'<span class="live-dot" aria-hidden="true"></span>':"";
   return '<article class="account is-'+s.cls+'" style="--win-cols:'+columns.length+'">'+
     '<div class="acct-identity"><span class="acct-email">'+esc(account.email||account.name)+"</span>"+
-    /* THE TIER LEFT THIS ROW 2026-08-17 (Paul: "The tier should not even be
-       given because you can't read it so it doesn't matter. Its tier should be
-       completely eliminated as a factor."). The provider is what the row needs
-       to say; the plan still rides /usage.json as an informational field. */
     '<div class="acct-meta"><span>'+esc(account.name)+"</span><span>"+esc(account.provider)+"</span></div></div>"+
     columns.map(k=>windowMarkup(account,k)).join("")+
     '<div class="state"><span class="state-badge state-'+s.cls+'">'+dot+esc(s.label)+"</span>"+
@@ -1276,7 +1233,7 @@ function render(data,forceNoncurrent){
   const accounts=data.accounts.map((a,i)=>Object.assign({},a,{__display:display.accounts[i]}));
   const current=accounts.filter(isCurrent);
   /* Include current windows from limited accounts in summary metrics,
-     not just fully-current accounts — windowView already handles the mixed case. */
+     not just fully-current accounts, windowView already handles the mixed case. */
   const readings=[];
   accounts.forEach(a=>["5h","7d"].forEach(k=>{
     const v=windowView(a,k);if(v.left!=null&&v.state==="current")readings.push({left:v.left,who:a.email||a.name});}));
@@ -1297,7 +1254,7 @@ function render(data,forceNoncurrent){
   set("account-note",(claude.length?("Claude "+claude.length):"")+(claude.length&&codex.length?" · ":"")+(codex.length?("Codex "+codex.length):""));
   /* top-bar instruments */
   document.getElementById("verified-viz").innerHTML=accounts.map(a=>
-    '<span class="seg '+(isCurrent(a)?"is-on":"is-off")+'" title="'+esc(a.name)+": "+(isCurrent(a)?"verified":"held")+'"></span>').join("");
+    '<span class="seg '+(isCurrent(a)?"is-on":"is-off")+'" title="'+esc(a.name)+": "+(isCurrent(a)?"current":"no current reading")+'"></span>').join("");
   const gauge=document.getElementById("average-viz");
   gauge.className="gauge tone-"+tone(avg);
   gauge.querySelector(".gauge-fill").style.setProperty("--fill",(avg==null?0:avg)+"%");
@@ -1308,14 +1265,14 @@ function render(data,forceNoncurrent){
     return'<span class="fbar tone-'+view.tone+'" style="--h:'+Math.max(4,left)+'%" title="'+esc(a.name)+": "+Math.round(left)+'% session left"></span>';
   }).join("");
   set("snapshot-age","snapshot "+age(data.generated));
-  set("source-line",current.length+" of "+accounts.length+" verified");
+  set("source-line",current.length+" of "+accounts.length+" current");
   document.getElementById("providers").innerHTML=
     providerMarkup("claude",claude)+providerMarkup("codex",codex);
   const warnings=(data.integrity_warnings||[]).slice();
-  if(sourceFailed)warnings.unshift("refresh failed — readings shown as held until collection succeeds");
-  if(snapshotState!=="current")warnings.unshift("snapshot is noncurrent (maximum "+Math.floor(SNAPSHOT_MAX_AGE/60)+" minutes) — readings shown as held until a fresh collect");
+  if(sourceFailed)warnings.unshift("refresh failed, readings shown as held until collection succeeds");
+  if(snapshotState!=="current")warnings.unshift("snapshot is noncurrent (maximum "+Math.floor(SNAPSHOT_MAX_AGE/60)+" minutes), readings shown as held until a fresh collect");
   const status=document.getElementById("status");
-  status.textContent=warnings.length?("⚠ "+warnings.join(" — ")):"Full meters are available capacity. Colors show what's left, not what's used.";
+  status.textContent=warnings.length?("⚠ "+warnings.join(", ")):"Full meters are available capacity. Colors show what's left, not what's used.";
   status.className="statusline"+(warnings.length?" is-error":"");
 }
 function renderError(message){
@@ -1324,11 +1281,11 @@ function renderError(message){
   renderTokenStats();
   document.getElementById("providers").innerHTML=
     '<div class="empty">Usage feed unavailable<small>'+esc(message)+
-    " — no stale value promoted to live.</small></div>";
+    ", no stale value promoted to live.</small></div>";
   set("snapshot-age","no trustworthy snapshot");
   set("source-line","refresh to retry");
   const status=document.getElementById("status");
-  status.textContent="Live data could not be verified.";
+  status.textContent="The usage feed could not be read.";
   status.className="statusline is-error";
 }
 function set(id,text){document.getElementById(id).textContent=text;}
@@ -1896,7 +1853,7 @@ function renderHistoryChart(data,key){
   const visible=series.map(account=>({account:account,color:account.color}))
     .filter(entry=>!hiddenSeries.has(entry.account.key));
   if(!visible.length){
-    chart.innerHTML='<div class="stats-inline-empty">All accounts hidden — click a legend item to show it.</div>';
+    chart.innerHTML='<div class="stats-inline-empty">All accounts hidden, click a legend item to show it.</div>';
     return;
   }
   const start=data.generated-data.days*86400,end=data.generated;
@@ -2093,14 +2050,13 @@ function initTabs(){
 
 /* =================================================== liquid-glass widget */
 /* The /widget surface consumes ONLY the versioned /widget.json projection
-   (headroom_widget@1) — names + providers + window states, never emails.
+   (headroom_widget@1), names + providers + window states, never emails.
    FAIL-CLOSED IS SACRED: the single place a live tone can be produced is the
    `st==="current"` branch of hrWindow(); stale/held/offline readings render
    the unknown grey with the last-observed value (or n/a), never a live color. */
 const HR_URL="widget.json";
 let hrData=null,hrSize="popup",hrLastOffline=false,hrRequest=0;
-/* Paul, 2026-08-21: "Use the pages and match the widget to the pages." The
-   same three buckets as tone() above; no reading colours orange. */
+/* The same three steps as tone() above; no reading colours orange. */
 function hrTone(left){return left==null||!Number.isFinite(left)?"unknown":left>=60?"green":left>=25?"yellow":"red";}
 function hrPct(v){return Number.isFinite(v)?clamp(v,0,100):null;}
 function hrAgeText(s){if(!Number.isFinite(s))return"age unknown";s=Math.max(0,Math.floor(s));if(s<60)return s+"s ago";if(s<3600)return Math.floor(s/60)+"m ago";return Math.floor(s/3600)+"h "+Math.floor(s%3600/60)+"m ago";}
@@ -2120,7 +2076,7 @@ function hrWindow(w){
   return{tone:"unknown",fill:null,value:"n/a",live:false};
 }
 /* offline / noncurrent feed: every reading is shown grey at its last-observed
-   value — a demoted window can never yield anything but the unknown tone. */
+   value, a demoted window can never yield anything but the unknown tone. */
 function hrDemoteWindow(w){
   const left=w&&Number.isFinite(w.left_percent)?w.left_percent:(w&&w.last_observed_left_percent);
   const last=hrPct(left);
@@ -2128,8 +2084,8 @@ function hrDemoteWindow(w){
   return{tone:"unknown",fill:null,value:"n/a",live:false};
 }
 /* headroom_widget@1 structural validation: anything missing or mistyped is
-   rejected before it can render — the OFFLINE view, never a live card.
-   Strict by design: a MISSING field is not null — the projection always emits
+   rejected before it can render, the OFFLINE view, never a live card.
+   Strict by design: a MISSING field is not null, the projection always emits
    every contract field explicitly, so absence means a foreign/broken feed. */
 function hrFiniteOrNull(v){return v===null||(typeof v==="number"&&Number.isFinite(v));}
 function hrValidWindow(w){
@@ -2158,10 +2114,9 @@ function hrValidFeed(data){
     &&["current","limited","stale","held"].includes(a.state)
     &&a.windows&&typeof a.windows==="object"&&!Array.isArray(a.windows)
     &&hrValidWindow(a.windows["7d"])
-    /* 5h is optional ONLY for codex (OpenAI lifted it): a live codex seat
-       reports only the weekly window. For any other provider 5h stays
-       mandatory (fail-closed); a present 5h must always be valid. 7d is
-       mandatory for everyone. */
+    /* 5h is optional only for codex, which may report the weekly window
+       alone. For Claude 5h stays mandatory; a present 5h must always be
+       valid. 7d is mandatory for everyone. */
     &&((a.provider==="codex"&&a.windows["5h"]===undefined)||hrValidWindow(a.windows["5h"]))))return false;
   const h=data.headline;
   if(!h||typeof h!=="object"||Array.isArray(h))return false;
@@ -2173,7 +2128,7 @@ function hrValidFeed(data){
 }
 function hrFreshness(data,offline){
   const f=data&&data.freshness&&typeof data.freshness==="object"?data.freshness:{};
-  /* fail-closed: "current" is trusted ONLY with complete timing — a finite,
+  /* fail-closed: "current" is trusted ONLY with complete timing, a finite,
      non-negative age inside the budget. Client clock drift only ever ADDS
      age (a future-dated evaluation can never subtract age or stay current). */
   const now=Date.now()/1e3;
@@ -2194,12 +2149,10 @@ function hrAccount(raw,demote){
   let st=["current","limited","stale","held"].includes(a.state)?a.state:"held";
   if(demote&&st!=="held")st="stale";
   const w5=a.windows&&a.windows["5h"]||null,w7=a.windows&&a.windows["7d"]||null;
-  /* OpenAI lifted Codex's 5h: a live codex seat reports only the weekly window,
-     so an absent 5h is a lifted limit, not a failed read. Omit its row/note and
-     drive the per-account battery tile, cool clock, and timing from 7d instead
-     of a phantom "n/a" 5h. Provider-scoped: a non-codex seat (or a codex seat
-     that still has a 5h) is unchanged, and a non-codex missing 5h never reaches
-     here (hrValidFeed rejects it). */
+  /* A codex account may report only the weekly window. Then omit the 5h
+     row and drive the battery tile, clock and timing from 7d instead of an
+     empty "n/a" 5h. A Claude row missing its 5h never reaches here
+     (hrValidFeed rejects it). */
   const has5h=provider!=="codex"||w5!=null;
   const wp=has5h?w5:w7; /* window backing the tile / clock / stale timing */
   const v5=demote?hrDemoteWindow(w5):hrWindow(w5);
@@ -2221,10 +2174,10 @@ function hrAccount(raw,demote){
   const cool=st==="limited"?hrClock(wp&&wp.resets_at):null;
   let note;
   if(st==="current")note=(has5h?"5h "+untilReset(w5&&w5.resets_at)+" · ":"")+"7d "+untilReset(w7&&w7.resets_at);
-  else if(st==="limited")note="window full — "+(cool?"cools until "+cool:"cooling")+" · 7d "+untilReset(w7&&w7.resets_at);
+  else if(st==="limited")note="window full, "+(cool?"cools until "+cool:"cooling")+" · 7d "+untilReset(w7&&w7.resets_at);
   else if(st==="stale"){const seen=wp&&Number.isFinite(wp.observed_at)?wp.observed_at:null;
-    note=seen?"last verified "+age(seen):"reading held — not verified";}
-  else note="no verified reading — held, never promoted to live";
+    note=seen?"last seen "+age(seen):"no current reading";}
+  else note="no reading";
   return{name:name,provider:provider,state:st,badge:badge,v5:v5,v7:v7,tile:tile,
          has5h:has5h,extras:extras,cool:cool,note:note,hasW:st!=="held"};
 }
@@ -2233,7 +2186,7 @@ function hrView(data,offline){
   const demote=offline||fresh.state!=="current";
   const rawAccounts=Array.isArray(data.accounts)?data.accounts:[];
   const accts=rawAccounts.map(a=>hrAccount(a,demote));
-  /* headline: never trust the feed's numbers — derive the fleet's average
+  /* headline: never trust the feed's numbers, derive the fleet's average
      battery per window from LIVE readings only: a current window contributes
      its left_percent, a limited window contributes an honest 0, held/stale
      windows never move an average, whatever the feed claims. */
@@ -2252,20 +2205,20 @@ function hrView(data,offline){
   const hl=avg5!=null
     ?{value:Math.round(avg5)+"%",tone:hrTone(avg5),fill:avg5,sub:""}
     :{value:"—",tone:"dim",fill:0,
-      sub:offline?"no live readings — feed unreachable"
-        :fresh.state==="stale"?"no live readings — snapshot expired"
-        :fresh.state==="held"?"no live readings — snapshot held"
+      sub:offline?"no live readings, feed unreachable"
+        :fresh.state==="stale"?"no live readings, snapshot expired"
+        :fresh.state==="held"?"no live readings, snapshot held"
         :"no live readings"};
   const hl7=avg7!=null
     ?{value:Math.round(avg7)+"%",tone:hrTone(avg7),fill:avg7}
     :{value:"—",tone:"dim",fill:0};
   const limited=accts.filter(a=>a.state==="limited");
   let banner=null;
-  if(offline)banner={cls:"is-orange",text:"usage feed unreachable — readings held, never promoted to live"};
-  else if(fresh.state==="held")banner={cls:"is-orange",text:"no trusted snapshot — readings held, never promoted to live"};
-  else if(fresh.state==="stale")banner={cls:"is-orange",text:"snapshot older than "+Math.floor(SNAPSHOT_MAX_AGE/60)+"m — readings held, never promoted to live"};
-  else if(limited.length===1)banner={cls:"is-red",text:limited[0].name+" hit its 5h cap"+(limited[0].cool?" — cooling until "+limited[0].cool:"")};
-  else if(limited.length>1)banner={cls:"is-red",text:limited.length+" accounts hit their 5h cap — cooling until reset"};
+  if(offline)banner={cls:"is-orange",text:"usage feed unreachable, readings held, never promoted to live"};
+  else if(fresh.state==="held")banner={cls:"is-orange",text:"no trusted snapshot, readings held, never promoted to live"};
+  else if(fresh.state==="stale")banner={cls:"is-orange",text:"snapshot older than "+Math.floor(SNAPSHOT_MAX_AGE/60)+"m, readings held, never promoted to live"};
+  else if(limited.length===1)banner={cls:"is-red",text:limited[0].name+" hit its 5h cap"+(limited[0].cool?", cooling until "+limited[0].cool:"")};
+  else if(limited.length>1)banner={cls:"is-red",text:limited.length+" accounts hit their 5h cap, cooling until reset"};
   const liveLine=offline?"0/"+total+" live · feed unreachable"
     :fresh.state==="stale"?"0/"+total+" live · feed stale"
     :fresh.state==="held"?"0/"+total+" live · feed held"
@@ -2282,9 +2235,9 @@ function hrView(data,offline){
 }
 function hrOfflineView(){
   return{offline:true,fresh:{state:"held",age:null},accts:[],
-    hl:{value:"—",tone:"dim",fill:0,sub:"usage feed unavailable — nothing promoted to live"},
+    hl:{value:"—",tone:"dim",fill:0,sub:"usage feed unavailable, nothing promoted to live"},
     hl7:{value:"—",tone:"dim",fill:0},
-    banner:{cls:"is-orange",text:"usage feed unavailable — no snapshot to show, nothing promoted to live"},
+    banner:{cls:"is-orange",text:"usage feed unavailable, no snapshot to show, nothing promoted to live"},
     liveLine:"feed unreachable",freshText:"feed unreachable",dotc:"var(--unknown)",
     schema:"headroom_widget@1"};
 }
@@ -2305,8 +2258,8 @@ function hrAcctMarkup(a){
   const dot=a.badge.dot?'<span class="hr-bdot hr-tone-'+a.badge.tone+'" aria-hidden="true"></span>':"";
   const extraRows=(a.extras||[]).map(e=>
     '<div class="hr-winrow"><span class="hr-wlabel">'+esc(e.label.toUpperCase())+'</span><span class="hr-cells h7 hr-tone-'+e.view.tone+'" role="img" aria-label="'+esc(e.label)+" "+esc(e.view.value)+'">'+hrCells(e.view.fill)+'</span><span class="hr-wval hr-tone-'+e.view.tone+'">'+esc(e.view.value)+"</span></div>").join("");
-  /* omit the 5H row when codex's 5h is lifted (a.has5h===false): no phantom
-     "5H n/a" on a live seat. The 7D row and any scoped rows still render. */
+  /* omit the 5H row when a codex account has no 5h (a.has5h===false): no
+     empty "5H n/a". The 7D row and any scoped rows still render. */
   const fiveRow=a.has5h?'<div class="hr-winrow"><span class="hr-wlabel">5H</span><span class="hr-cells h5 hr-tone-'+a.v5.tone+'" role="img" aria-label="5h '+esc(a.v5.value)+'">'+hrCells(a.v5.fill)+'</span><span class="hr-wval hr-tone-'+a.v5.tone+'">'+esc(a.v5.value)+"</span></div>":"";
   const wins=a.hasW?'<div class="hr-wins">'+fiveRow+
     '<div class="hr-winrow"><span class="hr-wlabel">7D</span><span class="hr-cells h7 hr-tone-'+a.v7.tone+'" role="img" aria-label="7d '+esc(a.v7.value)+'">'+hrCells(a.v7.fill)+'</span><span class="hr-wval hr-tone-'+a.v7.tone+'">'+esc(a.v7.value)+"</span></div>"+extraRows+"</div>":"";
@@ -2321,7 +2274,7 @@ function hrAcctMarkup(a){
 function hrPopMarkup(v){
   const banner=v.banner?'<div class="hr-banner '+v.banner.cls+'">'+esc(v.banner.text)+"</div>":"";
   const accts=v.accts.length?v.accts.map(hrAcctMarkup).join("")
-    :'<div class="hr-empty">no accounts in the usage feed'+(v.offline?" — feed unreachable":"")+"</div>";
+    :'<div class="hr-empty">no accounts in the usage feed'+(v.offline?", feed unreachable":"")+"</div>";
   return '<div class="hr-pop hr-glass glowable">'+
     '<div class="hr-phead"><span class="hr-appname">headroom</span><span class="hr-sp"></span>'+
       hrDotMarkup(v)+'<span class="hr-fresh">'+esc(v.freshText)+"</span></div>"+
@@ -2335,13 +2288,13 @@ function hrPopMarkup(v){
     '<div class="hr-accts">'+accts+"</div>"+
     '<div class="hr-foot">'+
       '<button type="button" class="hr-btn" id="hr-refresh">↻ Refresh</button>'+
-      '<a class="hr-btn" href="/" target="_blank" rel="noopener">Open Fleet Dashboard</a>'+
+      '<a class="hr-btn" href="/" target="_blank" rel="noopener">Open Dashboard</a>'+
       '<div class="hr-schema">'+esc(v.schema)+"</div></div></div>";
 }
 function hrBarsMarkup(v){
   return v.accts.map(a=>{
-    /* a.tile is the per-account battery source: 5h normally, 7d when codex's
-       5h is lifted (so a healthy codex seat shows a filled 7d bar, not empty) */
+    /* a.tile is the per-account battery source: 5h normally, 7d when a codex
+       account has no 5h (so it shows a filled 7d bar, not an empty one) */
     const last=a.tile.fill==null?6:Math.max(6,a.tile.fill);
     if(a.state==="current")return '<span class="hr-bar hr-tone-'+a.tile.tone+'" style="--h:'+last+'%" title="'+esc(a.name)+'"></span>';
     if(a.state==="limited")return '<span class="hr-bar hr-tone-red" style="--h:6%" title="'+esc(a.name)+'"></span>';

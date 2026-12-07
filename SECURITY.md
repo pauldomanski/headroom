@@ -1,55 +1,48 @@
 # Security
 
-headroom reads local provider credentials and your usage data, so its whole
-job is to be trustworthy. Here is exactly what it does and doesn't do.
+headroom shows how much of each plan window is left. It is built to touch as
+little as possible.
 
-## What headroom touches
+## What headroom reads
 
-- **Reads** the credential/identity files your `claude` and `codex` CLIs
-  already wrote (`~/.claude/.credentials.json`, `~/.codex/auth.json`, etc.)
-  and the Codex session logs. It never writes to them (except `headroom
-  connect`, which runs the provider's OWN `login` flow inside an isolated
-  config home and rolls back on failure).
-- **Sends**, per collection, exactly these read-only requests and nothing else:
-  - one to `api.anthropic.com/api/oauth/usage` per Claude account (the endpoint
-    the Claude apps use for their own usage UI), authenticated with that
-    account's existing token;
-  - a live read per Codex account via the local `codex app-server`
-    (`account/rateLimits/read` + `account/read`), which the Codex CLI itself
-    uses; this returns real-time, identity-bound usage. (The older fallback
-    path reads usage from disk and hits `auth.openai.com/oauth/userinfo` for
-    identity instead.)
-  No other outbound traffic.
-- **Writes** its own state under `~/.headroom/` (override with `HEADROOM_DIR`):
-  the private snapshot and config are `0600`; the sanitized public snapshot is
-  `0644`.
+- The JSON document Claude Code pipes to `headroom statusline`.
+- The answer of `codex app-server` to `account/rateLimits/read` and
+  `account/read`, which headroom asks with `CODEX_HOME` set to the account's
+  folder, then ends the process.
+- The `emailAddress` in the `oauthAccount` block of Claude Code's settings
+  file `.claude.json`, which holds no secret.
+- With token statistics turned on, the Claude Code and Codex session logs in
+  the listed config homes (numbers only are kept).
+- Its own files under `~/.headroom` (or `HEADROOM_DIR`).
 
-## Safety properties (all covered by tests / red-team review)
+headroom never reads sign in files such as `.credentials.json` or
+`auth.json`, never reads the macOS Keychain or any token, and never calls
+`api.anthropic.com` or any other address for usage or identity. It never
+signs in, renews a sign in, or copies one.
 
-- **Fail-closed routing.** An account is only routed with a fresh,
-  identity-bound, in-range, uncooled reading. Stale, corrupt, unverifiable, or
-  cooled state HOLDS routing — it never opens it. See `docs/HOW-IT-WORKS.md`.
-- **No credential leakage into the public feed.** The dashboard feed carries
-  only a whitelisted set of fields; raw exception text (which can contain local
-  paths) is replaced with a generic note; emails are redacted by default.
-- **Auth-override env vars scrubbed.** `ANTHROPIC_API_KEY`,
-  `CLAUDE_CODE_OAUTH_TOKEN`, `OPENAI_API_KEY`, base-URL overrides, etc. are
-  stripped from every provider subprocess so a stray env var can't silently
-  redirect a call to the wrong account.
-- **Bearer tokens never follow redirects.** Authenticated requests use a
-  no-redirect opener, so a token can't be forwarded to another origin.
-- **Local dashboard** binds loopback only and validates the `Host` header
-  (blocks DNS-rebinding). It has no auth — don't expose it on a shared machine
-  without your own layer in front.
+## What headroom writes
 
-## The honest limits
+Only under `~/.headroom`: the config and private snapshot (0600), the Claude
+readings (0600), the public projection for the page (0644), history and
+token statistics. It writes nothing in a Claude Code or Codex config home.
 
-See `docs/KNOWN-LIMITS.md` for the deliberate tradeoffs (trust-on-first-use
-org pinning, Codex log-derived best-effort tracking, keyring stores
-unsupported). headroom manages accounts you legitimately hold; it doesn't
-bypass provider controls.
+## What headroom sends
+
+Nothing. The dashboard server binds 127.0.0.1, checks the `Host` header
+against DNS rebinding, sends no CORS allowance, and marks every response
+`no-store` and `nosniff` with a strict content security policy. The public
+feed carries a fixed list of fields; raw error text is replaced with a
+generic note and email addresses are shortened by default. The `codex`
+program may contact OpenAI to answer headroom's question; that is Codex's own
+traffic under your own sign in.
+
+## Processes
+
+headroom starts one program: `codex app-server`, for the Codex read. It never
+starts `claude`. `headroom serve --open` asks your system to open the page in
+your browser.
 
 ## Reporting a vulnerability
 
-Open a private security advisory on the GitHub repo, or email the maintainer.
-Please don't file public issues for anything that could expose credentials.
+Open a private security advisory on the GitHub repository. Please do not file
+public issues for anything that could expose a person's data.

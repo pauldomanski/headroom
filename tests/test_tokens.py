@@ -9,12 +9,12 @@ import sys
 import tempfile
 import threading
 import unittest
-from contextlib import contextmanager, redirect_stderr, redirect_stdout
+from contextlib import contextmanager, redirect_stdout
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import tests  # noqa: E402,F401 — hermetic bootstrap; see tests/__init__.py
+import tests  # noqa: E402,F401 hermetic bootstrap; see tests/__init__.py
 
 from headroom import collect as usage_collect
 from headroom import __main__ as cli
@@ -356,8 +356,10 @@ class TokenParserTests(unittest.TestCase):
         self.assertEqual(parsed["offset"], len(payload))
         self.assertEqual(parsed["days"]["2026-07-10"]["grand_total"], 26)
 
-    def test_handoff_marker_skips_copied_prefix_but_keeps_delta_context(self):
-        marker = tokens.handoff_marker_line().decode()
+    def test_copy_marker_skips_copied_prefix_but_keeps_delta_context(self):
+        marker = json.dumps({"type": "headroom_handoff", "headroom": {
+            "schema": tokens.COPY_MARKER_SCHEMA, "copied_prefix": True}},
+            separators=(",", ":")) + "\n"
         claude = tokens._parse_stream(io.BytesIO((
             claude_line("2026-07-10T00:00:00Z", "r1", "m1") + marker
             + claude_line("2026-07-10T00:00:01Z", "r1", "m1",
@@ -550,12 +552,11 @@ class TokenStoreTests(unittest.TestCase):
             "grand_total"], 30)
 
     def test_extra_root_stamps_new_files_and_keeps_stamps_across_identity_flip(self):
-        self.account["expected_email"] = "alpha@example.test"
         beta_home = os.path.join(self.temp.name, "beta-home")
         os.makedirs(os.path.join(beta_home, "projects"))
         beta = {
             "id": slot_id("beta"), "name": "beta", "provider": "claude",
-            "home": beta_home, "expected_email": "beta@example.test",
+            "home": beta_home,
         }
         self.config["accounts"].append(beta)
         extra_home = os.path.join(self.temp.name, "workstation")
@@ -568,9 +569,12 @@ class TokenStoreTests(unittest.TestCase):
                 cwd="/home/operator/headroom/private"))
         virtual_id = self.add_extra_root("server-cli", "claude", extra_home)
 
+        emails = {self.account["home"]: "alpha@example.test",
+                  beta_home: "beta@example.test",
+                  extra_home: "alpha@example.test"}
         with mock.patch.dict(os.environ, {"HOME": "/home/operator"}), \
-                mock.patch.object(usage_collect, "claude_identity", return_value={
-                    "verified": True, "email": "alpha@example.test"}):
+                mock.patch.object(usage_collect, "claude_email",
+                                  side_effect=lambda home: emails.get(home)):
             tokens.collect(now=NOW, force=True)
         first_state = paths.load_json(paths.token_scan_state_path())
         first_entry = first_state["files"][virtual_id][
@@ -582,9 +586,10 @@ class TokenStoreTests(unittest.TestCase):
             handle.write(claude_line(
                 "2026-07-10T00:01:00Z", "second-r", "second-m",
                 cwd="/home/operator/dispatch/nested"))
+        emails[extra_home] = "beta@example.test"
         with mock.patch.dict(os.environ, {"HOME": "/home/operator"}), \
-                mock.patch.object(usage_collect, "claude_identity", return_value={
-                    "verified": True, "email": "beta@example.test"}):
+                mock.patch.object(usage_collect, "claude_email",
+                                  side_effect=lambda home: emails.get(home)):
             tokens.collect(now=NOW + 1, force=True)
 
         state = paths.load_json(paths.token_scan_state_path())
@@ -617,7 +622,6 @@ class TokenStoreTests(unittest.TestCase):
             self.assertNotIn(secret, serialized)
 
     def test_schema_six_sessions_migrate_to_earlier_and_reparse_cwd(self):
-        self.account["expected_email"] = "alpha@example.test"
         extra_home = os.path.join(self.temp.name, "legacy-workstation")
         extra_project = os.path.join(extra_home, "projects", "pooled")
         os.makedirs(extra_project)
@@ -627,10 +631,11 @@ class TokenStoreTests(unittest.TestCase):
                 "2026-07-10T00:00:00Z", "legacy-r", "legacy-m",
                 cwd="/home/operator/headroom/nested"))
         virtual_id = self.add_extra_root("server-cli", "claude", extra_home)
-        identity = {"verified": True, "email": "alpha@example.test"}
+        emails = {self.account["home"]: "alpha@example.test",
+                  extra_home: "alpha@example.test"}
         with mock.patch.dict(os.environ, {"HOME": "/home/operator"}), \
-                mock.patch.object(usage_collect, "claude_identity",
-                                  return_value=identity):
+                mock.patch.object(usage_collect, "claude_email",
+                                  side_effect=lambda home: emails.get(home)):
             tokens.collect(now=NOW, force=True)
 
         state = paths.load_json(paths.token_scan_state_path())
@@ -645,8 +650,8 @@ class TokenStoreTests(unittest.TestCase):
         paths.write_json_atomic(paths.token_daily_path(), daily)
 
         with mock.patch.dict(os.environ, {"HOME": "/home/operator"}), \
-                mock.patch.object(usage_collect, "claude_identity",
-                                  return_value=identity):
+                mock.patch.object(usage_collect, "claude_email",
+                                  side_effect=lambda home: emails.get(home)):
             self.assertTrue(tokens.collect(now=NOW + 1))
         migrated_state = paths.load_json(paths.token_scan_state_path())
         migrated = migrated_state["files"][virtual_id][
@@ -1763,7 +1768,7 @@ class TokenSummaryTests(unittest.TestCase):
         snapshot.update({"run_id": "fixture", "generated_iso": "fixture"})
         with mock.patch.object(usage_collect, "collect",
                                return_value=snapshot), \
-                mock.patch.object(registry, "apply_pins",
+                mock.patch.object(registry, "backfill_ids",
                                   return_value=[self.account]), \
                 mock.patch.object(registry, "dashboard_settings",
                                   return_value={"redact_emails": True}), \
@@ -1787,7 +1792,7 @@ class TokenSummaryTests(unittest.TestCase):
 
         with mock.patch.object(usage_collect, "collect",
                                return_value=snapshot), \
-                mock.patch.object(registry, "apply_pins",
+                mock.patch.object(registry, "backfill_ids",
                                   return_value=[self.account]), \
                 mock.patch.object(registry, "dashboard_settings",
                                   return_value={"redact_emails": True}), \
