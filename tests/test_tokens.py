@@ -569,12 +569,14 @@ class TokenStoreTests(unittest.TestCase):
                 cwd="/home/operator/headroom/private"))
         virtual_id = self.add_extra_root("server-cli", "claude", extra_home)
 
-        emails = {self.account["home"]: "alpha@example.test",
-                  beta_home: "beta@example.test",
-                  extra_home: "alpha@example.test"}
+        # macOS names its temporary folder two ways (/var and /private/var)
+        real = os.path.realpath
+        emails = {real(self.account["home"]): "alpha@example.test",
+                  real(beta_home): "beta@example.test",
+                  real(extra_home): "alpha@example.test"}
         with mock.patch.dict(os.environ, {"HOME": "/home/operator"}), \
                 mock.patch.object(usage_collect, "claude_email",
-                                  side_effect=lambda home: emails.get(home)):
+                                  side_effect=lambda home: emails.get(real(home))):
             tokens.collect(now=NOW, force=True)
         first_state = paths.load_json(paths.token_scan_state_path())
         first_entry = first_state["files"][virtual_id][
@@ -586,10 +588,10 @@ class TokenStoreTests(unittest.TestCase):
             handle.write(claude_line(
                 "2026-07-10T00:01:00Z", "second-r", "second-m",
                 cwd="/home/operator/dispatch/nested"))
-        emails[extra_home] = "beta@example.test"
+        emails[real(extra_home)] = "beta@example.test"
         with mock.patch.dict(os.environ, {"HOME": "/home/operator"}), \
                 mock.patch.object(usage_collect, "claude_email",
-                                  side_effect=lambda home: emails.get(home)):
+                                  side_effect=lambda home: emails.get(real(home))):
             tokens.collect(now=NOW + 1, force=True)
 
         state = paths.load_json(paths.token_scan_state_path())

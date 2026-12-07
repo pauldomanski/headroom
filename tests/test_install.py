@@ -27,7 +27,9 @@ class Installer(unittest.TestCase):
     def run_install(self, home, *args):
         env = {key: value for key, value in os.environ.items()
                if key != "HEADROOM_BIN_DIR"}
-        env.update({"HOME": home, "PATH": os.defpath + os.pathsep
+        # Apple's own Python writes its cache under HOME unless told not to
+        env.update({"HOME": home, "PYTHONDONTWRITEBYTECODE": "1",
+                    "PATH": os.defpath + os.pathsep
                     + os.path.dirname(sys.executable)})
         return subprocess.run(["bash", os.path.join(REPO, "install.sh"),
                                *args], env=env, capture_output=True,
